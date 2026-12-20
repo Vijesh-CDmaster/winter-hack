@@ -2,7 +2,6 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
 import { ArrowLeft, Battery, CheckCircle2, ClipboardList, ShieldCheck, Thermometer } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { CoolingCurveChart } from "@/components/cooling-chart";
@@ -12,10 +11,13 @@ import { RiskBadge } from "@/components/risk-badge";
 import { api, fmtMinutes } from "@/lib/api";
 
 export default function HouseholdDetailPage() {
-  const params = useParams<{ id: string }>();
-  const hhId = params?.id || "";
+  const [hhId, setHhId] = useState("");
   const [data, setData] = useState<any | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setHhId(new URLSearchParams(window.location.search).get("id")?.trim() || "");
+  }, []);
 
   useEffect(() => {
     if (!hhId) return;

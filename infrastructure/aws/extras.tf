@@ -11,6 +11,22 @@ locals {
   iot_rule_name  = "winterready_${replace(var.environment, "-", "_")}_sensor_readings"
   event_bus_name = "winterready-${var.environment}-events"
   dashboard_name = "winterready-${var.environment}-ops"
+  frontend_content_types = {
+    css         = "text/css"
+    html        = "text/html; charset=utf-8"
+    ico         = "image/x-icon"
+    js          = "application/javascript"
+    json        = "application/json"
+    jpg         = "image/jpeg"
+    jpeg        = "image/jpeg"
+    png         = "image/png"
+    svg         = "image/svg+xml"
+    txt         = "text/plain"
+    webmanifest = "application/manifest+json"
+    webp        = "image/webp"
+    woff        = "font/woff"
+    woff2       = "font/woff2"
+  }
 }
 
 # ---------------------------------------------------------------------------
@@ -293,7 +309,7 @@ resource "aws_cloudwatch_dashboard" "ops" {
 }
 
 # ---------------------------------------------------------------------------
-# Optional CloudFront + private S3 frontend (Always Free: 1 TB + 10M req/mo)
+# Optional CloudFront + private S3 frontend; charges may apply.
 # ---------------------------------------------------------------------------
 resource "aws_s3_bucket" "frontend" {
   count  = var.enable_cloudfront_frontend ? 1 : 0
@@ -325,6 +341,25 @@ resource "aws_cloudfront_origin_access_control" "frontend" {
   origin_access_control_origin_type = "s3"
   signing_behavior                  = "always"
   signing_protocol                  = "sigv4"
+}
+
+resource "aws_cloudfront_function" "frontend_router" {
+  count   = var.enable_cloudfront_frontend ? 1 : 0
+  name    = "winterready-${var.environment}-static-router"
+  runtime = "cloudfront-js-1.0"
+  publish = true
+  code    = <<-EOT
+    function handler(event) {
+      var request = event.request;
+      var uri = request.uri;
+      if (uri.indexOf(".") === -1) {
+        request.uri = uri.charAt(uri.length - 1) === "/"
+          ? uri + "index.html"
+          : uri + "/index.html";
+      }
+      return request;
+    }
+  EOT
 }
 
 resource "aws_s3_bucket_policy" "frontend" {
@@ -376,6 +411,11 @@ resource "aws_cloudfront_distribution" "frontend" {
         forward = "none"
       }
     }
+
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.frontend_router[0].arn
+    }
   }
 
   custom_error_response {
@@ -401,6 +441,17 @@ resource "aws_cloudfront_distribution" "frontend" {
   viewer_certificate {
     cloudfront_default_certificate = true
   }
+}
+
+resource "aws_s3_object" "frontend" {
+  for_each = var.enable_cloudfront_frontend ? fileset("${path.module}/../../apps/web/out", "**") : toset([])
+
+  bucket        = aws_s3_bucket.frontend[0].id
+  key           = each.value
+  source        = "${path.module}/../../apps/web/out/${each.value}"
+  etag          = filemd5("${path.module}/../../apps/web/out/${each.value}")
+  content_type  = lookup(local.frontend_content_types, try(element(reverse(split(".", each.value)), 0), ""), "application/octet-stream")
+  cache_control = endswith(each.value, ".html") ? "no-cache" : "public, max-age=31536000, immutable"
 }
 
 # ---------------------------------------------------------------------------

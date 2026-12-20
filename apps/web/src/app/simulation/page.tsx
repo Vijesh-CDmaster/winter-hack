@@ -5,6 +5,7 @@ import Link from "next/link";
 import { CloudSnow, FastForward, Play, RefreshCw, RotateCcw, Zap } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { api } from "@/lib/api";
+import { isCognitoAuthEnabled } from "@/lib/auth";
 import type { DashboardSummary } from "@/lib/types";
 
 export default function SimulationPage() {
@@ -116,18 +117,20 @@ export default function SimulationPage() {
             </div>
           </button>
 
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => act("Reset Deterministic Scenario", () => api.resetDemo())}
-            className="min-h-[64px] bg-surface border border-risk-critical/40 hover:bg-risk-critical/10 rounded-card p-4 shadow-soft flex items-center gap-3 text-left"
-          >
-            <RotateCcw className="w-6 h-6 text-risk-critical shrink-0" />
-            <div>
-              <div className="font-bold text-sm text-navy">Reset Scenario</div>
-              <div className="text-xs text-navy-muted">Restore 300-home baseline</div>
-            </div>
-          </button>
+          {!isCognitoAuthEnabled && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => act("Reset Deterministic Scenario", () => api.resetDemo())}
+              className="min-h-[64px] bg-surface border border-risk-critical/40 hover:bg-risk-critical/10 rounded-card p-4 shadow-soft flex items-center gap-3 text-left"
+            >
+              <RotateCcw className="w-6 h-6 text-risk-critical shrink-0" />
+              <div>
+                <div className="font-bold text-sm text-navy">Reset Scenario</div>
+                <div className="text-xs text-navy-muted">Restore 300-home baseline</div>
+              </div>
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap gap-3">

@@ -14,6 +14,10 @@ output "cognito_app_client_id" {
   value = aws_cognito_user_pool_client.web.id
 }
 
+output "cognito_hosted_ui_url" {
+  value = "https://${aws_cognito_user_pool_domain.managed.domain}.auth.${var.aws_region}.amazoncognito.com"
+}
+
 output "api_gateway_url" {
   value = aws_apigatewayv2_stage.v1.invoke_url
 }

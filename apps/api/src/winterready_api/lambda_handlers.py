@@ -31,11 +31,41 @@ logger = logging.getLogger("winterready.lambda")
 logger.setLevel(logging.INFO)
 
 
-def _build_service() -> WinterReadyService:
+def _build_service(restore_state: bool = False) -> WinterReadyService:
     table_name = os.environ.get("DYNAMODB_TABLE_NAME", "winterready-main")
     region = os.environ.get("AWS_REGION", "us-east-1")
     repo = DynamoDBRepository(table_name=table_name, region_name=region)
-    return WinterReadyService(repo=repo)
+    svc = WinterReadyService(repo=repo)
+    if restore_state:
+        _restore_simulation_state(svc)
+    return svc
+
+
+def _restore_simulation_state(svc: WinterReadyService) -> None:
+    for event in reversed(svc.repo.list_events()):
+        if event.event_type == "winter_storm":
+            svc.storm_active = True
+            svc.storm_elapsed_min = 0
+            if event.outdoor_temp_c is not None:
+                svc.outdoor_temp_c = event.outdoor_temp_c
+        elif event.event_type == "storm_advance":
+            try:
+                state = json.loads(event.description)
+            except json.JSONDecodeError:
+                _log("simulation", "", "invalid_persisted_state", event_id=event.event_id)
+                continue
+            svc.storm_active = True
+            svc.storm_elapsed_min = int(state["storm_elapsed_min"])
+            svc.outdoor_temp_c = float(state["outdoor_temp_c"])
+        elif event.event_type == "power_outage":
+            for feeder_id in event.feeder_ids:
+                if feeder_id not in svc.active_outage_feeders:
+                    svc.active_outage_feeders.append(feeder_id)
+        elif event.event_type == "outage_restored":
+            restore = set(event.feeder_ids) if event.feeder_ids else set(svc.active_outage_feeders)
+            svc.active_outage_feeders = [
+                feeder_id for feeder_id in svc.active_outage_feeders if feeder_id not in restore
+            ]
 
 
 def _extract_actor(event: dict[str, Any]) -> tuple[str, UserRole]:
@@ -71,6 +101,11 @@ def _method_path(event: dict[str, Any]) -> tuple[str, str]:
     return method, path
 
 
+def summary_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
+    cid = getattr(context, "aws_request_id", "local")
+    return _resp(200, _build_service(restore_state=True).get_dashboard_summary(), cid)
+
+
 def households_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     cid = getattr(context, "aws_request_id", "local")
     svc = _build_service()
@@ -79,12 +114,38 @@ def households_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     path_params = event.get("pathParameters") or {}
     try:
         if method == "GET" and path.endswith("/households"):
-            return _resp(200, {"items": [h.model_dump(mode="json") for h in svc.repo.list_households()]}, cid)
+            query = event.get("queryStringParameters") or {}
+            households = svc.repo.list_households(service_area_id=query.get("service_area_id"))
+            predictions = {p.household_id: p for p in svc.repo.list_predictions()}
+            items = [
+                {
+                    "household": household.model_dump(mode="json"),
+                    "prediction": (
+                        predictions[household.household_id].model_dump(mode="json")
+                        if household.household_id in predictions
+                        else None
+                    ),
+                }
+                for household in households
+            ]
+            return _resp(200, {"items": items, "total": len(items), "is_simulation": True}, cid)
         if method == "GET" and path_params.get("id"):
             hh = svc.repo.get_household(path_params["id"])
             if not hh:
                 raise NotFoundError(path_params["id"])
-            return _resp(200, hh.model_dump(mode="json"), cid)
+            prediction = svc.repo.get_prediction(path_params["id"])
+            checkins = svc.repo.list_checkins(household_id=path_params["id"])
+            tasks = [task for task in svc.repo.list_tasks() if task.household_id == path_params["id"]]
+            return _resp(
+                200,
+                {
+                    "household": hh.model_dump(mode="json"),
+                    "prediction": prediction.model_dump(mode="json") if prediction else None,
+                    "checkins": [checkin.model_dump(mode="json") for checkin in checkins],
+                    "tasks": [task.model_dump(mode="json") for task in tasks],
+                },
+                cid,
+            )
         if method == "POST" and path.endswith("/households"):
             hh = svc.register_household(Household.model_validate(json.loads(event.get("body") or "{}")), actor, role)
             return _resp(201, hh.model_dump(mode="json"), cid)
@@ -109,17 +170,62 @@ def households_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
 
 def events_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     cid = getattr(context, "aws_request_id", "local")
-    svc = _build_service()
+    svc = _build_service(restore_state=True)
     actor, role = _extract_actor(event)
     method, path = _method_path(event)
     try:
         if method == "GET":
             return _resp(200, {"items": [e.model_dump(mode="json") for e in svc.repo.list_events()]}, cid)
         body = json.loads(event.get("body") or "{}")
+        if path.endswith("/simulate"):
+            action = body.get("action")
+            if action == "advance":
+                minutes = body.get("minutes", 60)
+                if not isinstance(minutes, int) or minutes < 0:
+                    return _resp(400, {"error": {"code": "INVALID_INPUT", "message": "minutes must be a non-negative integer"}}, cid)
+                state = svc.advance_storm(minutes, actor, role)
+                svc.repo.save_event(
+                    SystemEvent(
+                        event_type="storm_advance",
+                        outdoor_temp_c=state["outdoor_temp_c"],
+                        description=json.dumps(state),
+                    )
+                )
+                return _resp(200, {"state": state, "summary": svc.get_dashboard_summary()}, cid)
+            if action == "start_storm":
+                svc.storm_elapsed_min = 0
+                outdoor_temp_c = body.get("outdoor_temp_c")
+                evt = SystemEvent(
+                    event_type="winter_storm",
+                    outdoor_temp_c=-12.0 if outdoor_temp_c is None else outdoor_temp_c,
+                    severity="severe",
+                    description="Simulated winter storm started (Northpine Demo District).",
+                )
+            elif action in ("trigger_outage", "restore_outage"):
+                feeder_ids = body.get("feeder_ids", ["feeder-west", "feeder-river"])
+                if not isinstance(feeder_ids, list) or not all(isinstance(item, str) for item in feeder_ids):
+                    return _resp(400, {"error": {"code": "INVALID_INPUT", "message": "feeder_ids must be a list of strings"}}, cid)
+                restoring = action == "restore_outage"
+                evt = SystemEvent(
+                    event_type="outage_restored" if restoring else "power_outage",
+                    feeder_ids=feeder_ids,
+                    severity="advisory" if restoring else "severe",
+                    description=(
+                        f"Simulated power restoration on feeders: {', '.join(feeder_ids)}."
+                        if restoring
+                        else f"Simulated outage on feeders: {', '.join(feeder_ids)}."
+                    ),
+                )
+            else:
+                return _resp(400, {"error": {"code": "INVALID_INPUT", "message": f"Unknown simulation action: {action}"}}, cid)
+            created = svc.create_event(evt, actor, role)
+            return _resp(200, {"event": created.model_dump(mode="json"), "summary": svc.get_dashboard_summary()}, cid)
         evt = svc.create_event(SystemEvent.model_validate(body), actor, role)
         return _resp(201, evt.model_dump(mode="json"), cid)
     except AuthorizationError as exc:
         return _resp(403, {"error": {"code": "FORBIDDEN", "message": str(exc), "correlation_id": cid}}, cid)
+    except NotFoundError as exc:
+        return _resp(404, {"error": {"code": "NOT_FOUND", "message": str(exc), "correlation_id": cid}}, cid)
 
 
 def checkins_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
@@ -129,7 +235,14 @@ def checkins_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     method, path = _method_path(event)
     try:
         if method == "GET":
-            return _resp(200, {"items": [c.model_dump(mode="json") for c in svc.repo.list_checkins()]}, cid)
+            query = event.get("queryStringParameters") or {}
+            review_required = query.get("review_required")
+            if review_required is not None and review_required.lower() not in ("true", "false"):
+                return _resp(400, {"error": {"code": "INVALID_INPUT", "message": "review_required must be true or false"}}, cid)
+            checkins = svc.repo.list_checkins(
+                review_required=None if review_required is None else review_required.lower() == "true"
+            )
+            return _resp(200, {"items": [c.model_dump(mode="json") for c in checkins]}, cid)
         body = json.loads(event.get("body") or "{}")
         if path.endswith("/parse"):
             return _resp(200, parse_checkin_message(body.get("message", "")).model_dump(mode="json"), cid)
@@ -164,10 +277,70 @@ def scheduler_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     svc = _build_service()
     actor, role = _extract_actor(event)
     method, path = _method_path(event)
+    path_params = event.get("pathParameters") or {}
     try:
         if method == "GET" and path.endswith("/queue"):
-            tasks = svc.repo.list_tasks()
-            return _resp(200, {"items": [t.model_dump(mode="json") for t in tasks]}, cid)
+            query = event.get("queryStringParameters") or {}
+            try:
+                limit = int(query.get("limit", 100))
+            except (TypeError, ValueError):
+                return _resp(400, {"error": {"code": "INVALID_INPUT", "message": "limit must be an integer"}}, cid)
+            if not 1 <= limit <= 500:
+                return _resp(400, {"error": {"code": "INVALID_INPUT", "message": "limit must be between 1 and 500"}}, cid)
+            households = {h.household_id: h for h in svc.repo.list_households()}
+            predictions = {p.household_id: p for p in svc.repo.list_predictions()}
+            tasks_by_household = {}
+            for task in sorted(svc.repo.list_tasks(), key=lambda item: (item.created_at, item.version)):
+                tasks_by_household[task.household_id] = task
+            risk_order = {"critical": 0, "urgent": 1, "watch": 2, "unknown": 3, "stable": 4}
+            rows = []
+            for household_id, household in households.items():
+                prediction = predictions.get(household_id)
+                task = tasks_by_household.get(household_id)
+                rows.append({
+                    "household_id": household_id,
+                    "display_label": household.display_label,
+                    "service_area_id": household.service_area_id,
+                    "feeder_id": household.feeder_id,
+                    "power_available": household.power_available,
+                    "last_checkin_status": household.last_checkin_status.value,
+                    "risk_level": prediction.risk_level.value if prediction else "unknown",
+                    "hazard_driver": prediction.hazard_driver.value if prediction else "unknown",
+                    "t_danger_p10_min": prediction.t_danger_p10_min if prediction else None,
+                    "t_danger_p50_min": prediction.t_danger_p50_min if prediction else None,
+                    "t_danger_p90_min": prediction.t_danger_p90_min if prediction else None,
+                    "slack_p10_min": prediction.slack_p10_min if prediction else None,
+                    "estimated_travel_min": prediction.estimated_travel_min if prediction else None,
+                    "reason": prediction.reason if prediction else "Insufficient data",
+                    "unknown_fields": prediction.unknown_fields if prediction else ["all"],
+                    "task": task.model_dump(mode="json") if task else None,
+                })
+            rows.sort(key=lambda row: (
+                risk_order.get(row["risk_level"], 5),
+                row["slack_p10_min"] if row["slack_p10_min"] is not None else 1e9,
+                row["t_danger_p10_min"] if row["t_danger_p10_min"] is not None else 1e9,
+                row["household_id"],
+            ))
+            return _resp(200, {"items": rows[:limit], "total": len(rows), "solver_used": svc.last_solver_used}, cid)
+        if method == "GET" and path_params.get("household_or_task_id"):
+            record_id = path_params["household_or_task_id"]
+            task = svc.repo.get_task(record_id)
+            household_id = task.household_id if task else record_id
+            if task is None:
+                related_tasks = [item for item in svc.repo.list_tasks() if item.household_id == record_id]
+                if related_tasks:
+                    task = max(related_tasks, key=lambda item: (item.created_at, item.version))
+            household = svc.repo.get_household(household_id)
+            if not household:
+                raise NotFoundError(f"Record {record_id} not found")
+            prediction = svc.repo.get_prediction(household_id)
+            return _resp(200, {
+                "household": household.model_dump(mode="json"),
+                "prediction": prediction.model_dump(mode="json") if prediction else None,
+                "task": task.model_dump(mode="json") if task else None,
+                "human_approval_required": True,
+                "safety_notice": "Estimates include unvalidated placeholder thresholds. Human coordinator decides assignment.",
+            }, cid)
         body = json.loads(event.get("body") or "{}")
         if path.endswith("/approve"):
             task = svc.approve_task(body["task_id"], actor, role, body.get("reason", ""))
@@ -184,7 +357,11 @@ def scheduler_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             return _resp(200, task.model_dump(mode="json"), cid)
         strat = StrategyType(body.get("strategy", "dynamic_slack"))
         res = svc.run_assignment_scheduler(strategy=strat, actor_id=actor, actor_role=role)
-        return _resp(200, {"recommended_count": res["recommended_count"], "solver_used": res["solver_used"]}, cid)
+        return _resp(200, {
+            "recommended_count": res["recommended_count"],
+            "solver_used": res["solver_used"],
+            "tasks": [task.model_dump(mode="json") for task in res["tasks"]],
+        }, cid)
     except AuthorizationError as exc:
         return _resp(403, {"error": {"code": "FORBIDDEN", "message": str(exc), "correlation_id": cid}}, cid)
     except NotFoundError as exc:

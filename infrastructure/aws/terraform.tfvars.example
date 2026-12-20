@@ -1,6 +1,9 @@
 aws_region                   = "us-east-1"
 environment                  = "demo"
 alert_email                  = ""
+demo_alert_email              = ""
+frontend_url                  = "http://localhost:3000"
+enable_cost_anomaly_monitor  = false
 allowed_origins              = ["http://localhost:3000"]
 enable_eventbridge_custom_bus = false
 enable_solver_container      = false

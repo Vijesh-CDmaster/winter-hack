@@ -35,33 +35,34 @@ resource "aws_budgets_budget" "monthly_guardrail" {
   limit_unit   = "USD"
   time_unit    = "MONTHLY"
 
-  notification {
-    comparison_operator        = "GREATER_THAN"
-    threshold                  = 20
-    threshold_type             = "PERCENTAGE"
-    notification_type          = "ACTUAL"
-    subscriber_email_addresses = var.alert_email != "" ? [var.alert_email] : []
-  }
+  dynamic "notification" {
+    for_each = var.alert_email == "" ? [] : [
+      { comparison_operator = "GREATER_THAN", threshold = 20, notification_type = "ACTUAL" },
+      { comparison_operator = "GREATER_THAN", threshold = 100, notification_type = "FORECASTED" },
+    ]
 
-  notification {
-    comparison_operator        = "GREATER_THAN"
-    threshold                  = 100
-    threshold_type             = "PERCENTAGE"
-    notification_type          = "FORECASTED"
-    subscriber_email_addresses = var.alert_email != "" ? [var.alert_email] : []
+    content {
+      comparison_operator        = notification.value.comparison_operator
+      threshold                  = notification.value.threshold
+      threshold_type             = "PERCENTAGE"
+      notification_type          = notification.value.notification_type
+      subscriber_email_addresses = [var.alert_email]
+    }
   }
 }
 
 resource "aws_ce_anomaly_monitor" "services" {
+  count             = var.enable_cost_anomaly_monitor ? 1 : 0
   name              = "winterready-anomaly-monitor"
   monitor_type      = "DIMENSIONAL"
   monitor_dimension = "SERVICE"
 }
 
 resource "aws_ce_anomaly_subscription" "services" {
+  count            = var.enable_cost_anomaly_monitor ? 1 : 0
   name             = "winterready-anomaly-subscription"
   frequency        = "DAILY"
-  monitor_arn_list = [aws_ce_anomaly_monitor.services.arn]
+  monitor_arn_list = [aws_ce_anomaly_monitor.services[0].arn]
   subscriber {
     address = aws_sns_topic.demo_alerts.arn
     type    = "SNS"
@@ -273,10 +274,10 @@ resource "aws_sns_topic" "demo_alerts" {
 }
 
 resource "aws_sns_topic_subscription" "demo_alerts_email" {
-  count                = var.alert_email != "" ? 1 : 0
+  count                = var.demo_alert_email != "" ? 1 : 0
   topic_arn            = aws_sns_topic.demo_alerts.arn
   protocol             = "email"
-  endpoint             = var.alert_email
+  endpoint             = var.demo_alert_email
   raw_message_delivery = false
 }
 
@@ -325,13 +326,24 @@ resource "aws_cognito_user_pool" "main" {
 }
 
 resource "aws_cognito_user_pool_client" "web" {
-  name         = "winterready-${var.environment}-web"
-  user_pool_id = aws_cognito_user_pool.main.id
+  name                                 = "winterready-${var.environment}-web"
+  user_pool_id                         = aws_cognito_user_pool.main.id
+  allowed_oauth_flows_user_pool_client = true
+  allowed_oauth_flows                  = ["code"]
+  allowed_oauth_scopes                 = ["openid", "email", "profile"]
+  callback_urls                        = ["${trimsuffix(var.frontend_url, "/")}/auth/callback/"]
+  logout_urls                          = ["${trimsuffix(var.frontend_url, "/")}/"]
+  supported_identity_providers         = ["COGNITO"]
   explicit_auth_flows = [
     "ALLOW_USER_SRP_AUTH",
     "ALLOW_REFRESH_TOKEN_AUTH",
   ]
   generate_secret = false
+}
+
+resource "aws_cognito_user_pool_domain" "managed" {
+  domain       = "winterready-${var.environment}-${local.account_id}"
+  user_pool_id = aws_cognito_user_pool.main.id
 }
 
 resource "aws_cognito_user_group" "groups" {

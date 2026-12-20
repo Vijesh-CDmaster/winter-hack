@@ -14,8 +14,9 @@ locals {
   }
 
   api_lambdas = {
+    summary       = { handler = "winterready_api.lambda_handlers.summary_handler", timeout = 15, memory = 512 }
     households    = { handler = "winterready_api.lambda_handlers.households_handler", timeout = 10, memory = 256 }
-    events        = { handler = "winterready_api.lambda_handlers.events_handler", timeout = 15, memory = 256 }
+    events        = { handler = "winterready_api.lambda_handlers.events_handler", timeout = 60, memory = 1024 }
     checkins      = { handler = "winterready_api.lambda_handlers.checkins_handler", timeout = 10, memory = 256 }
     predictions   = { handler = "winterready_api.lambda_handlers.predictions_handler", timeout = 30, memory = 512 }
     scheduler     = { handler = "winterready_api.lambda_handlers.scheduler_handler", timeout = 60, memory = 1024 }
@@ -28,43 +29,58 @@ locals {
   }
 
   api_routes = {
-    "GET /api/v1/households"                = "households"
-    "POST /api/v1/households"               = "households"
-    "GET /api/v1/households/{id}"           = "households"
-    "PATCH /api/v1/households/{id}"         = "households"
-    "POST /api/v1/households/{id}/consent"  = "households"
-    "GET /api/v1/events"                    = "events"
-    "POST /api/v1/events"                   = "events"
-    "POST /api/v1/check-ins"                = "checkins"
-    "GET /api/v1/check-ins"                 = "checkins"
-    "POST /api/v1/check-ins/parse"          = "checkins"
-    "POST /api/v1/check-ins/review"         = "checkins"
-    "POST /api/v1/predictions/recompute"    = "predictions"
-    "POST /api/v1/scheduler/run"            = "scheduler"
-    "GET /api/v1/scheduler/queue"           = "scheduler"
-    "POST /api/v1/scheduler/approve"        = "scheduler"
-    "POST /api/v1/scheduler/override"       = "scheduler"
-    "GET /api/v1/responders"                = "tasks"
-    "GET /api/v1/responders/{id}/tasks"     = "tasks"
-    "POST /api/v1/tasks/{id}/accept"        = "tasks"
-    "POST /api/v1/tasks/{id}/reject"        = "tasks"
-    "POST /api/v1/tasks/{id}/arrive"        = "tasks"
-    "POST /api/v1/tasks/{id}/complete"      = "tasks"
-    "POST /api/v1/tasks/{id}/unable"        = "tasks"
-    "POST /api/v1/simulations"              = "simulations"
-    "GET /api/v1/simulations/{id}"          = "simulations"
-    "POST /api/v1/simulations/{id}/compare" = "simulations"
-    "POST /api/v1/simulations/{id}/replay"  = "simulations"
-    "GET /api/v1/audit"                     = "audit"
-    "POST /api/v1/workflow/approve"         = "approve"
+    "GET /api/v1/summary"                                  = "summary"
+    "GET /api/v1/households"                               = "households"
+    "POST /api/v1/households"                              = "households"
+    "GET /api/v1/households/{id}"                          = "households"
+    "PATCH /api/v1/households/{id}"                        = "households"
+    "POST /api/v1/households/{id}/consent"                 = "households"
+    "GET /api/v1/events"                                   = "events"
+    "POST /api/v1/events"                                  = "events"
+    "POST /api/v1/events/simulate"                         = "events"
+    "POST /api/v1/check-ins"                               = "checkins"
+    "GET /api/v1/check-ins"                                = "checkins"
+    "POST /api/v1/check-ins/parse"                         = "checkins"
+    "POST /api/v1/check-ins/review"                        = "checkins"
+    "POST /api/v1/predictions/recompute"                   = "predictions"
+    "POST /api/v1/scheduler/run"                           = "scheduler"
+    "GET /api/v1/scheduler/queue"                          = "scheduler"
+    "GET /api/v1/scheduler/explain/{household_or_task_id}" = "scheduler"
+    "POST /api/v1/scheduler/approve"                       = "scheduler"
+    "POST /api/v1/scheduler/override"                      = "scheduler"
+    "GET /api/v1/responders"                               = "tasks"
+    "GET /api/v1/responders/{id}/tasks"                    = "tasks"
+    "POST /api/v1/tasks/{id}/accept"                       = "tasks"
+    "POST /api/v1/tasks/{id}/reject"                       = "tasks"
+    "POST /api/v1/tasks/{id}/arrive"                       = "tasks"
+    "POST /api/v1/tasks/{id}/complete"                     = "tasks"
+    "POST /api/v1/tasks/{id}/unable"                       = "tasks"
+    "POST /api/v1/simulations"                             = "simulations"
+    "GET /api/v1/simulations/{id}"                         = "simulations"
+    "POST /api/v1/simulations/{id}/compare"                = "simulations"
+    "POST /api/v1/simulations/latest/compare"              = "simulations"
+    "POST /api/v1/simulations/{id}/replay"                 = "simulations"
+    "GET /api/v1/audit"                                    = "audit"
+    "POST /api/v1/workflow/approve"                        = "approve"
   }
 }
 
-# Build default stub archive so `terraform validate` works cleanly before packaging real wheels
-data "archive_file" "lambda_bundle" {
-  type        = "zip"
-  source_dir  = "${path.module}/../../apps/api/src"
-  output_path = "${path.module}/build/winterready-api.zip"
+locals {
+  lambda_bundle_path = "${path.module}/build/winterready-api.zip"
+}
+
+resource "aws_s3_object" "lambda_bundle" {
+  bucket      = aws_s3_bucket.data.id
+  key         = "lambda/winterready-api.zip"
+  source      = local.lambda_bundle_path
+  source_hash = fileexists(local.lambda_bundle_path) ? filemd5(local.lambda_bundle_path) : "missing"
+
+  lifecycle {
+    precondition {
+      condition     = fileexists(local.lambda_bundle_path)
+      error_message = "Run .\\package_lambdas.ps1 before applying Terraform so Lambda dependencies are included."
+    }
+  }
 }
 
 resource "aws_lambda_function" "api" {
@@ -73,8 +89,9 @@ resource "aws_lambda_function" "api" {
   role             = aws_iam_role.api_lambda.arn
   runtime          = "python3.12"
   handler          = each.value.handler
-  filename         = data.archive_file.lambda_bundle.output_path
-  source_code_hash = data.archive_file.lambda_bundle.output_base64sha256
+  s3_bucket        = aws_s3_object.lambda_bundle.bucket
+  s3_key           = aws_s3_object.lambda_bundle.key
+  source_code_hash = fileexists(local.lambda_bundle_path) ? filebase64sha256(local.lambda_bundle_path) : null
   timeout          = each.value.timeout
   memory_size      = each.value.memory
 

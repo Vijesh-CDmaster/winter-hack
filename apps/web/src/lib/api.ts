@@ -1,15 +1,24 @@
+import { getCognitoAccessToken, isCognitoAuthEnabled } from "@/lib/auth";
+
 const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1";
 
 async function req<T>(path: string, opts: RequestInit = {}, role = "coordinator"): Promise<T> {
+  const headers = new Headers(opts.headers);
+  headers.set("Content-Type", "application/json");
+
+  if (isCognitoAuthEnabled) {
+    const token = await getCognitoAccessToken();
+    if (!token) throw new Error("Sign in with your WinterReady account to continue.");
+    headers.set("Authorization", `Bearer ${token}`);
+  } else {
+    headers.set("X-Demo-Role", role);
+    headers.set("X-Demo-Actor", `ui-${role}`);
+  }
+
   const res = await fetch(`${API_BASE}${path}`, {
     ...opts,
-    headers: {
-      "Content-Type": "application/json",
-      "X-Demo-Role": role,
-      "X-Demo-Actor": `ui-${role}`,
-      ...(opts.headers || {}),
-    },
+    headers,
     cache: "no-store",
   });
   if (!res.ok) {

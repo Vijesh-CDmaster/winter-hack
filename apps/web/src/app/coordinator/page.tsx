@@ -274,7 +274,7 @@ export default function CoordinatorPage() {
                   <span>{hh?.household_id} · {hh?.feeder_id} · Check-in: {hh?.last_checkin_status || "unknown"}</span>
                   {hh?.household_id && (
                     <Link
-                      href={`/households/${hh.household_id}`}
+                      href={`/household?id=${encodeURIComponent(hh.household_id)}`}
                       className="inline-flex items-center gap-1 text-primary hover:underline font-semibold"
                     >
                       Full view <ExternalLink className="w-3 h-3" />

@@ -40,13 +40,16 @@ class DynamoDBRepository(RepositoryPort):
 
             self._table = boto3.resource("dynamodb", region_name=region_name).Table(table_name)
 
-    def _query_gsi1(self, gsi1pk: str, limit: int = 500) -> list[dict[str, Any]]:
+    def _query_gsi1(
+        self, gsi1pk: str, limit: int = 500, scan_forward: bool = True
+    ) -> list[dict[str, Any]]:
         from boto3.dynamodb.conditions import Key  # type: ignore
 
         resp = self._table.query(
             IndexName="GSI1",
             KeyConditionExpression=Key("GSI1PK").eq(gsi1pk),
             Limit=limit,
+            ScanIndexForward=scan_forward,
         )
         return resp.get("Items", [])
 
@@ -102,7 +105,7 @@ class DynamoDBRepository(RepositoryPort):
         return SystemEvent.model_validate_json(item["payload"]) if item else None
 
     def list_events(self) -> list[SystemEvent]:
-        items = self._query_gsi1("EVENT#ALL")
+        items = self._query_gsi1("EVENT#ALL", scan_forward=False)
         return sorted([SystemEvent.model_validate_json(i["payload"]) for i in items], key=lambda e: e.issued_at, reverse=True)
 
     def save_prediction(self, prediction: PredictionResult) -> PredictionResult:

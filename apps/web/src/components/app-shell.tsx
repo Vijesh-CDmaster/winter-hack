@@ -10,6 +10,7 @@ import {
   ClipboardList,
   CircleUserRound,
   Home,
+  LogOut,
   Moon,
   PanelLeft,
   Radio,
@@ -17,7 +18,6 @@ import {
   Snowflake,
   Sparkles,
   Sun,
-  UserCheck,
 } from "lucide-react";
 import { t } from "@/lib/i18n";
 import {
@@ -39,6 +39,15 @@ import {
   AnimatedSidebarTrigger,
   useAnimatedSidebar,
 } from "@/components/motion/animated-sidebar";
+import {
+  beginCognitoLogin,
+  endCognitoSession,
+  endDemoSession,
+  getCognitoAccessToken,
+  getDemoSession,
+  isCognitoAuthEnabled,
+} from "@/lib/auth";
+import { AuthScreen } from "@/components/auth-screen";
 
 const GENERAL_NAV = [
   { href: "/", label: "Overview", Icon: Home },
@@ -60,6 +69,7 @@ function AppNavigation({
   reducedMotion,
   toggleDark,
   toggleMotion,
+  handleSignOut,
   outdoorTempC,
   stormActive,
   outageCount,
@@ -71,6 +81,7 @@ function AppNavigation({
   reducedMotion: boolean;
   toggleDark: () => void;
   toggleMotion: () => void;
+  handleSignOut: () => void;
   outdoorTempC?: number | null;
   stormActive?: boolean;
   outageCount?: number;
@@ -179,6 +190,14 @@ function AppNavigation({
             <button type="button" onClick={toggleDark} aria-label={dark ? "Switch to light mode" : "Switch to dark mode"} className="flex size-9 items-center justify-center rounded-xl border border-border bg-surface text-navy hover:bg-surface-soft">
               {dark ? <Sun className="size-4 text-amber" /> : <Moon className="size-4" />}
             </button>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-border bg-surface px-2.5 text-xs font-medium text-navy-muted hover:bg-surface-soft"
+            >
+              <LogOut className="size-4" />
+              Sign out
+            </button>
           </div>
         </header>
         <main className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden relative">{children}</main>
@@ -203,6 +222,34 @@ export function AppShell({
   const pathname = usePathname();
   const [dark, setDark] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
+  const [authChecked, setAuthChecked] = useState(false);
+  const [authenticated, setAuthenticated] = useState(false);
+  const [authError, setAuthError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    if (!isCognitoAuthEnabled) {
+      setAuthenticated(Boolean(getDemoSession()));
+      setAuthChecked(true);
+      return;
+    }
+    getCognitoAccessToken()
+      .then((token) => {
+        if (active) setAuthenticated(Boolean(token));
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setAuthenticated(false);
+          setAuthError(error instanceof Error ? error.message : "Unable to verify your sign-in session.");
+        }
+      })
+      .finally(() => {
+        if (active) setAuthChecked(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const savedTheme = localStorage.getItem("wr-theme");
@@ -232,6 +279,47 @@ export function AppShell({
     localStorage.setItem("wr-reduced-motion", String(next));
   };
 
+  const handleSignIn = async () => {
+    try {
+      await beginCognitoLogin();
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : "Unable to start Cognito sign-in.");
+    }
+  };
+
+  const handleSignOut = () => {
+    if (isCognitoAuthEnabled) {
+      endCognitoSession();
+      return;
+    }
+    endDemoSession();
+    setAuthenticated(false);
+  };
+
+  if (!authChecked) {
+    return (
+      <main className="min-h-screen flex items-center justify-center bg-bg px-4">
+        <section className="w-full max-w-md rounded-2xl border border-border bg-surface p-8 text-center shadow-card space-y-4">
+          <div className="mx-auto w-12 h-12 rounded-2xl bg-primary text-white flex items-center justify-center">
+            <ShieldCheck className="w-6 h-6" />
+          </div>
+          <h1 className="text-2xl font-bold text-navy">WinterReady</h1>
+          <p className="text-sm text-navy-muted">Checking your sign-in session…</p>
+        </section>
+      </main>
+    );
+  }
+
+  if (!authenticated) {
+    return (
+      <AuthScreen
+        onAuthenticated={() => setAuthenticated(true)}
+        authError={authError}
+        onCognitoSignIn={handleSignIn}
+      />
+    );
+  }
+
   return (
     <AnimatedSidebarProvider className="h-dvh min-h-0 w-full overflow-hidden bg-bg text-navy">
       <AppNavigation
@@ -240,6 +328,7 @@ export function AppShell({
         reducedMotion={reducedMotion}
         toggleDark={toggleDark}
         toggleMotion={toggleMotion}
+        handleSignOut={handleSignOut}
         outdoorTempC={outdoorTempC}
         stormActive={stormActive}
         outageCount={outageCount}

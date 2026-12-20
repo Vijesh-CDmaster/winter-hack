@@ -11,9 +11,27 @@ variable "environment" {
 }
 
 variable "alert_email" {
-  description = "Optional email for AWS Budget alerts (NOT emergency contacts)"
+  description = "Optional email recipient for AWS Budget alerts (NOT emergency contacts)"
   type        = string
   default     = ""
+}
+
+variable "demo_alert_email" {
+  description = "Optional email recipient for simulated application alerts"
+  type        = string
+  default     = ""
+}
+
+variable "frontend_url" {
+  description = "Frontend origin used for Cognito OAuth callbacks and logout"
+  type        = string
+  default     = "http://localhost:3000"
+}
+
+variable "enable_cost_anomaly_monitor" {
+  description = "Create a Cost Explorer anomaly monitor and subscription (subject to account quotas and charges)"
+  type        = bool
+  default     = false
 }
 
 variable "allowed_origins" {
