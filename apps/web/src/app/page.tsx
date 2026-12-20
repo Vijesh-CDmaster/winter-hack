@@ -2,55 +2,52 @@
 
 import React from "react";
 import Link from "next/link";
-import { Activity, ArrowRight, BarChart3, Radio, ShieldCheck, Sparkles, UserCheck } from "lucide-react";
-import { AppShell } from "@/components/app-shell";
 import {
-  CheckInPhoneIllustration,
-  HouseInSnowIllustration,
-  ResponderLanternIllustration,
-} from "@/components/illustrations";
+  Activity,
+  BarChart3,
+  Radio,
+  ShieldCheck,
+  Sparkles,
+  UserCheck,
+} from "lucide-react";
+import { AppShell } from "@/components/app-shell";
+import { CheckInPhoneIllustration, ResponderLanternIllustration } from "@/components/illustrations";
 import { AmbientSnowfall } from "@/components/snowfall";
-
 export default function LandingPage() {
   return (
     <AppShell>
       {/* Gentle ambient snow — landing screen only */}
       <AmbientSnowfall />
 
-      <div className="relative z-10 max-w-6xl mx-auto px-4 py-12 md:py-16 space-y-12">
-        <section className="bg-surface border border-border rounded-[20px] shadow-card p-8 md:p-12 grid md:grid-cols-2 gap-8 items-center">
-          <div className="space-y-5">
-            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-glacier text-primary text-xs font-semibold">
-              <ShieldCheck className="w-3.5 h-3.5" />
-              Hearthline + Relay · Simulation Prototype
-            </span>
-            <h1 className="text-3xl md:text-5xl font-bold tracking-tight text-navy leading-tight">
-              Turn winter warnings into timely, human-approved care.
-            </h1>
-            <p className="text-base md:text-lg text-navy-muted leading-relaxed">
-              WinterReady models indoor cooling and essential device battery endurance with transparent uncertainty ranges,
-              then helps coordinators review and approve responder visits before a danger threshold is reached.
+      <div className="relative z-10 mx-auto w-full max-w-[1500px] px-4 py-8 md:px-8 md:py-10 space-y-8">
+        <section className="grid items-center gap-8 rounded-[20px] border border-border bg-surface p-6 shadow-card md:grid-cols-2 md:p-10">
+          <div>
+            <p className="inline-flex items-center gap-2 rounded-full bg-glacier px-3 py-1 text-xs font-semibold text-primary">
+              <ShieldCheck className="size-3.5" />
+              Human-approved winter care
             </p>
-            <div className="flex flex-wrap gap-3 pt-2">
-              <Link
-                href="/coordinator"
-                className="inline-flex items-center gap-2 min-h-[48px] px-6 rounded-xl bg-primary hover:bg-[#2d7bc0] text-white font-semibold shadow-soft transition-colors"
-              >
-                <Activity className="w-4.5 h-4.5" />
-                Open Coordinator Dashboard
-                <ArrowRight className="w-4 h-4" />
+            <h1 className="mt-5 max-w-xl text-3xl font-bold leading-tight tracking-tight text-navy md:text-5xl">
+              Turn winter warnings into timely care.
+            </h1>
+            <p className="mt-4 max-w-2xl text-base leading-7 text-navy-muted">
+              WinterReady models indoor cooling, battery endurance, and responder capacity with transparent uncertainty—helping coordinators act before danger thresholds are reached.
+            </p>
+            <div className="mt-6 flex flex-wrap gap-3">
+              <Link href="/coordinator" className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-primary px-5 font-semibold text-white shadow-soft hover:bg-[#2d7bc0]">
+                <Activity className="size-4" /> Coordinator dashboard
               </Link>
-              <Link
-                href="/simulation"
-                className="inline-flex items-center gap-2 min-h-[48px] px-5 rounded-xl bg-amber hover:opacity-95 text-navy font-semibold shadow-soft transition-opacity"
-              >
-                <Sparkles className="w-4.5 h-4.5" />
-                Run 9-Step Storm Demo
+              <Link href="/simulation" className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-amber px-5 font-semibold text-navy shadow-soft hover:opacity-95">
+                <Sparkles className="size-4" /> Run storm demo
               </Link>
             </div>
           </div>
-          <div className="flex items-center justify-center bg-surface-soft rounded-[18px] p-6 border border-border">
-            <HouseInSnowIllustration className="w-full max-w-[300px] h-auto" />
+          <div className="grid grid-cols-3 gap-3 border-l-0 border-border md:border-l md:pl-8">
+            {[["Hearthline", "Predict risk"], ["Relay", "Coordinate care"], ["Human approval", "Required"]].map(([title, detail]) => (
+              <div key={title} className="rounded-xl border border-border bg-surface-soft p-3">
+                <p className="text-[10px] uppercase tracking-[0.14em] text-navy-muted">{title}</p>
+                <p className="mt-2 text-sm font-semibold text-navy">{detail}</p>
+              </div>
+            ))}
           </div>
         </section>
 

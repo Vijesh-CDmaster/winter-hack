@@ -2,14 +2,16 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Activity,
   AlertCircle,
   BarChart3,
   ClipboardList,
+  CircleUserRound,
   Home,
   Moon,
+  PanelLeft,
   Radio,
   ShieldCheck,
   Snowflake,
@@ -18,17 +20,172 @@ import {
   UserCheck,
 } from "lucide-react";
 import { t } from "@/lib/i18n";
+import {
+  AnimatedSidebar,
+  AnimatedSidebarClose,
+  AnimatedSidebarContent,
+  AnimatedSidebarFooter,
+  AnimatedSidebarGroup,
+  AnimatedSidebarGroupContent,
+  AnimatedSidebarGroupLabel,
+  AnimatedSidebarHeader,
+  AnimatedSidebarInset,
+  AnimatedSidebarMenu,
+  AnimatedSidebarMenuButton,
+  AnimatedSidebarMenuItem,
+  AnimatedSidebarOverlay,
+  AnimatedSidebarProvider,
+  AnimatedSidebarRail,
+  AnimatedSidebarTrigger,
+  useAnimatedSidebar,
+} from "@/components/motion/animated-sidebar";
 
-const NAV_ITEMS = [
-  { href: "/", label: t.nav.home, Icon: Home },
-  { href: "/coordinator", label: t.nav.coordinator, Icon: Activity },
-  { href: "/compare", label: t.nav.compare, Icon: BarChart3 },
-  { href: "/unresolved", label: t.nav.unresolved, Icon: AlertCircle },
-  { href: "/resident", label: t.nav.resident, Icon: UserCheck },
-  { href: "/responder", label: t.nav.responder, Icon: Radio },
-  { href: "/simulation", label: t.nav.simulation, Icon: Sparkles },
-  { href: "/audit", label: t.nav.audit, Icon: ClipboardList },
+const GENERAL_NAV = [
+  { href: "/", label: "Overview", Icon: Home },
+  { href: "/coordinator", label: "Coordinator Dashboard", Icon: Activity },
+  { href: "/resident", label: "Residents", Icon: CircleUserRound },
+  { href: "/responder", label: "Responders", Icon: Radio },
 ];
+
+const OPERATIONS_NAV = [
+  { href: "/simulation", label: "Storm Simulation", Icon: Sparkles },
+  { href: "/compare", label: "Strategy Compare", Icon: BarChart3 },
+  { href: "/unresolved", label: "Unresolved Alerts", Icon: AlertCircle },
+  { href: "/audit", label: "Audit Log", Icon: ClipboardList },
+];
+
+function AppNavigation({
+  pathname,
+  dark,
+  reducedMotion,
+  toggleDark,
+  toggleMotion,
+  outdoorTempC,
+  stormActive,
+  outageCount,
+  lastRecomputeAt,
+  children,
+}: {
+  pathname: string;
+  dark: boolean;
+  reducedMotion: boolean;
+  toggleDark: () => void;
+  toggleMotion: () => void;
+  outdoorTempC?: number | null;
+  stormActive?: boolean;
+  outageCount?: number;
+  lastRecomputeAt?: string | null;
+  children: React.ReactNode;
+}) {
+  const router = useRouter();
+  const { setMobileOpen } = useAnimatedSidebar();
+  const navigate = (href: string) => {
+    setMobileOpen(false);
+    router.push(href);
+  };
+  const renderItems = (items: typeof GENERAL_NAV) =>
+    items.map(({ href, label, Icon }) => {
+      const active = href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
+      return (
+        <AnimatedSidebarMenuItem key={href}>
+          <AnimatedSidebarMenuButton
+            isActive={active}
+            icon={<Icon className="size-4" />}
+            onSelect={() => navigate(href)}
+          >
+            {label}
+          </AnimatedSidebarMenuButton>
+        </AnimatedSidebarMenuItem>
+      );
+    });
+
+  return (
+    <>
+      <AnimatedSidebarOverlay />
+      <AnimatedSidebar
+        ariaLabel="WinterReady primary navigation"
+        collapsible="icon"
+        className="min-h-0"
+        panelClassName="flex h-full flex-col border-r border-border"
+      >
+        <AnimatedSidebarHeader className="h-16 shrink-0 px-3">
+          <Link href="/" onClick={() => setMobileOpen(false)} className="flex min-h-11 w-full items-center gap-3 overflow-hidden px-1">
+            <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary text-white shadow-soft">
+              <Snowflake className="size-4.5" />
+            </span>
+            <span className="truncate text-base font-bold text-navy group-data-[state=collapsed]/sidebar:hidden">
+              WinterReady
+            </span>
+          </Link>
+          <AnimatedSidebarClose className="ml-auto shrink-0 text-navy-muted hover:bg-surface-soft md:hidden">
+            <span aria-hidden="true">×</span>
+          </AnimatedSidebarClose>
+        </AnimatedSidebarHeader>
+
+        <AnimatedSidebarContent className="min-h-0 px-2 py-2">
+          <AnimatedSidebarGroup>
+            <AnimatedSidebarGroupLabel>General</AnimatedSidebarGroupLabel>
+            <AnimatedSidebarGroupContent>
+              <AnimatedSidebarMenu>{renderItems(GENERAL_NAV)}</AnimatedSidebarMenu>
+            </AnimatedSidebarGroupContent>
+          </AnimatedSidebarGroup>
+          <AnimatedSidebarGroup className="mt-4">
+            <AnimatedSidebarGroupLabel>Winter operations</AnimatedSidebarGroupLabel>
+            <AnimatedSidebarGroupContent>
+              <AnimatedSidebarMenu>{renderItems(OPERATIONS_NAV)}</AnimatedSidebarMenu>
+            </AnimatedSidebarGroupContent>
+          </AnimatedSidebarGroup>
+        </AnimatedSidebarContent>
+
+        <AnimatedSidebarFooter className="h-16 shrink-0 px-3">
+          <div className="flex w-full items-center gap-3 rounded-xl px-1 py-2">
+            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-amber text-xs font-bold text-navy">WR</span>
+            <span className="min-w-0 flex-1 group-data-[state=collapsed]/sidebar:hidden">
+              <span className="block truncate text-sm font-semibold text-navy">WinterReady</span>
+              <span className="block truncate text-xs text-navy-muted">Simulation workspace</span>
+            </span>
+          </div>
+        </AnimatedSidebarFooter>
+        <AnimatedSidebarRail />
+      </AnimatedSidebar>
+
+      <AnimatedSidebarInset className="min-w-0 bg-bg">
+        <div className="flex h-7 shrink-0 items-center justify-center gap-2 border-b border-border bg-glacier px-3 text-center text-[11px] font-medium text-navy">
+          <ShieldCheck className="size-3.5 shrink-0 text-primary" />
+          <span className="truncate">{t.simulationBanner}</span>
+        </div>
+        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-surface/95 px-4 backdrop-blur">
+          <div className="flex min-w-0 items-center gap-2">
+            <AnimatedSidebarTrigger className="shrink-0 text-navy-muted hover:bg-surface-soft hover:text-navy">
+              <PanelLeft className="size-4" />
+            </AnimatedSidebarTrigger>
+          </div>
+          <div className="flex items-center gap-2">
+            {outdoorTempC !== undefined && outdoorTempC !== null && (
+              <span className="hidden items-center gap-1.5 rounded-full border border-border bg-surface-soft px-2.5 py-1 text-xs tabular-nums sm:inline-flex">
+                <span className={`size-2 rounded-full ${stormActive ? "bg-risk-urgent" : "bg-primary"}`} />
+                {outdoorTempC.toFixed(1)}°C
+                {outageCount ? ` · ${outageCount} outage${outageCount > 1 ? "s" : ""}` : ""}
+              </span>
+            )}
+            {lastRecomputeAt && (
+              <span className="hidden rounded-full border border-border bg-surface-soft px-2.5 py-1 text-[11px] tabular-nums text-navy-muted xl:inline-flex">
+                Updated {new Date(lastRecomputeAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+              </span>
+            )}
+            <button type="button" onClick={toggleMotion} className="min-h-9 rounded-xl border border-border bg-surface px-2.5 text-xs font-medium text-navy-muted hover:bg-surface-soft">
+              {reducedMotion ? "Motion Off" : "Motion On"}
+            </button>
+            <button type="button" onClick={toggleDark} aria-label={dark ? "Switch to light mode" : "Switch to dark mode"} className="flex size-9 items-center justify-center rounded-xl border border-border bg-surface text-navy hover:bg-surface-soft">
+              {dark ? <Sun className="size-4 text-amber" /> : <Moon className="size-4" />}
+            </button>
+          </div>
+        </header>
+        <main className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden relative">{children}</main>
+      </AnimatedSidebarInset>
+    </>
+  );
+}
 
 export function AppShell({
   children,
@@ -76,96 +233,20 @@ export function AppShell({
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-bg text-navy">
-      {/* Persistent SIMULATION safety banner */}
-      <div className="bg-glacier border-b border-border px-4 py-1.5 text-center text-xs font-medium text-navy flex items-center justify-center gap-2 z-30">
-        <ShieldCheck className="w-3.5 h-3.5 text-primary shrink-0" />
-        <span>{t.simulationBanner}</span>
-      </div>
-
-      {/* Main top navigation bar */}
-      <header className="sticky top-0 z-20 bg-surface/95 backdrop-blur border-b border-border px-4 h-14 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-5 min-w-0">
-          <Link href="/" className="flex items-center gap-2 font-bold text-lg text-navy shrink-0">
-            <span className="w-8 h-8 rounded-xl bg-primary text-white flex items-center justify-center shadow-soft">
-              <Snowflake className="w-4.5 h-4.5" />
-            </span>
-            <span>{t.brand}</span>
-          </Link>
-
-          <nav className="hidden lg:flex items-center gap-1" aria-label="Primary navigation">
-            {NAV_ITEMS.map(({ href, label, Icon }) => {
-              const active = pathname === href;
-              return (
-                <Link
-                  key={href}
-                  href={href}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm font-medium transition-colors min-h-[36px] ${
-                    active
-                      ? "bg-glacier text-primary font-semibold"
-                      : "text-navy-muted hover:bg-surface-soft hover:text-navy"
-                  }`}
-                >
-                  <Icon className="w-4 h-4" />
-                  <span>{label}</span>
-                </Link>
-              );
-            })}
-          </nav>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          {outdoorTempC !== undefined && outdoorTempC !== null && (
-            <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-soft border border-border text-xs font-mono tabular-nums">
-              <span className={`w-2 h-2 rounded-full ${stormActive ? "bg-risk-urgent" : "bg-primary"}`} />
-              {outdoorTempC.toFixed(1)}°C
-              {outageCount ? ` · ${outageCount} outage${outageCount > 1 ? "s" : ""}` : ""}
-            </span>
-          )}
-          {lastRecomputeAt && (
-            <span className="hidden xl:inline-flex items-center px-2.5 py-1 rounded-full bg-surface-soft text-[11px] font-mono tabular-nums text-navy-muted border border-border">
-              Updated {new Date(lastRecomputeAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={toggleMotion}
-            className="min-h-[36px] px-2.5 rounded-xl border border-border bg-surface hover:bg-surface-soft text-xs font-medium text-navy-muted"
-            title="Toggle animations / reduced motion"
-          >
-            {reducedMotion ? "Motion Off" : "Motion On"}
-          </button>
-          <button
-            type="button"
-            onClick={toggleDark}
-            aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
-            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl border border-border bg-surface hover:bg-surface-soft text-navy"
-          >
-            {dark ? <Sun className="w-4 h-4 text-amber" /> : <Moon className="w-4 h-4" />}
-          </button>
-        </div>
-      </header>
-
-      {/* Mobile horizontal nav */}
-      <nav className="lg:hidden flex items-center gap-1 overflow-x-auto px-3 py-2 bg-surface border-b border-border">
-        {NAV_ITEMS.map(({ href, label, Icon }) => {
-          const active = pathname === href;
-          return (
-            <Link
-              key={href}
-              href={href}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium whitespace-nowrap min-h-[40px] ${
-                active ? "bg-glacier text-primary font-semibold" : "text-navy-muted bg-surface-soft/50"
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              <span>{label}</span>
-            </Link>
-          );
-        })}
-      </nav>
-
-      <main className="flex-1 relative z-10">{children}</main>
-    </div>
+    <AnimatedSidebarProvider className="h-dvh min-h-0 w-full overflow-hidden bg-bg text-navy">
+      <AppNavigation
+        pathname={pathname}
+        dark={dark}
+        reducedMotion={reducedMotion}
+        toggleDark={toggleDark}
+        toggleMotion={toggleMotion}
+        outdoorTempC={outdoorTempC}
+        stormActive={stormActive}
+        outageCount={outageCount}
+        lastRecomputeAt={lastRecomputeAt}
+      >
+        {children}
+      </AppNavigation>
+    </AnimatedSidebarProvider>
   );
 }
