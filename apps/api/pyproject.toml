@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "winterready-api"
+version = "0.1.0"
+description = "WinterReady shared application service, FastAPI dev server, and AWS Lambda handlers."
+requires-python = ">=3.11"
+dependencies = [
+    "winterready-domain",
+    "winterready-simulation",
+    "winterready-adapters",
+    "fastapi>=0.111",
+    "uvicorn>=0.30",
+    "pydantic>=2.7",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -1,0 +1,15 @@
+services:
+  postgres:
+    image: postgis/postgis:16-3.4
+    container_name: winterready-postgis
+    environment:
+      POSTGRES_USER: winterready
+      POSTGRES_PASSWORD: winterready_local
+      POSTGRES_DB: winterready
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+volumes:
+  pgdata:

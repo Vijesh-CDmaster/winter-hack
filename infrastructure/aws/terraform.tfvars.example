@@ -1,0 +1,7 @@
+aws_region                   = "us-east-1"
+environment                  = "demo"
+alert_email                  = ""
+allowed_origins              = ["http://localhost:3000"]
+enable_eventbridge_custom_bus = false
+enable_solver_container      = false
+enable_cloudfront_frontend   = false

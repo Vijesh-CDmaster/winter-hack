@@ -1,0 +1,16 @@
+{
+  "name": "WinterReady Responder",
+  "short_name": "WinterReady",
+  "description": "Offline-capable responder task workspace (Simulation Prototype).",
+  "start_url": "/responder",
+  "display": "standalone",
+  "background_color": "#F5F9FC",
+  "theme_color": "#3B8FD9",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><rect width='128' height='128' rx='28' fill='%233B8FD9'/><path d='M64 26l34 28v44H30V54z' fill='%23FFFFFF'/><circle cx='64' cy='72' r='12' fill='%23F2A33A'/></svg>",
+      "sizes": "128x128",
+      "type": "image/svg+xml"
+    }
+  ]
+}

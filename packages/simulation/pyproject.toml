@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "winterready-simulation"
+version = "0.1.0"
+description = "Hearthline thermal, battery, Monte Carlo uncertainty, synthetic town, and OR-Tools slack scheduler."
+requires-python = ">=3.11"
+dependencies = [
+    "winterready-domain",
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "ortools>=9.9",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]

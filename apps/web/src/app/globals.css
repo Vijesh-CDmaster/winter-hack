@@ -1,0 +1,166 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  /* Light mode — Frost White & Icy Blue */
+  --color-bg: #f5f9fc;
+  --color-surface: #ffffff;
+  --color-surface-soft: #eef5fb;
+  --color-primary: #3b8fd9;
+  --color-primary-hover: #2d7bc0;
+  --color-text: #12263f;
+  --color-text-muted: #4a627d;
+  --color-glacier: #dcebf7;
+  --color-amber: #f2a33a;
+  --color-amber-dark: #9a5b08;
+  --color-border: #d5e2ee;
+
+  /* Color-blind-safe risk palette */
+  --risk-unknown: #8a97a8;
+  --risk-stable: #3b8fd9;
+  --risk-watch: #e6b422;
+  --risk-urgent: #f07b2a;
+  --risk-critical: #c2185b;
+
+  --font-sans: "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.dark {
+  /* Dark mode — Deep Arctic Navy */
+  --color-bg: #0c1a2b;
+  --color-surface: #14283f;
+  --color-surface-soft: #1a3350;
+  --color-primary: #5aa9ec;
+  --color-primary-hover: #74b9f2;
+  --color-text: #eef5fc;
+  --color-text-muted: #9eb4ca;
+  --color-glacier: #1c3a59;
+  --color-amber: #f2a33a;
+  --color-amber-dark: #ffc26e;
+  --color-border: #244060;
+
+  --risk-unknown: #9aa7b8;
+  --risk-stable: #5aa9ec;
+  --risk-watch: #f0c540;
+  --risk-urgent: #f58c42;
+  --risk-critical: #e0417f;
+}
+
+html,
+body {
+  background-color: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  -webkit-font-smoothing: antialiased;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Large text accessibility toggle for residents */
+.large-text-mode {
+  font-size: 19px;
+}
+
+/* Unknown input / field visual rule: dashed outline */
+.unknown-field {
+  border: 1.5px dashed var(--risk-unknown);
+  background-color: color-mix(in srgb, var(--risk-unknown) 9%, transparent);
+  color: var(--color-text-muted);
+}
+
+/* Subtle pulse on Urgent / Critical map pins */
+@keyframes wr-pulse-ring {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.85;
+  }
+  70% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+
+.wr-pin-pulse {
+  animation: wr-pulse-ring 2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+}
+
+/* Ambient falling snow — ONLY on landing & check-in screens */
+@keyframes wr-snow-fall {
+  0% {
+    transform: translateY(-12vh) translateX(0);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.7;
+  }
+  85% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translateY(108vh) translateX(28px);
+    opacity: 0;
+  }
+}
+
+.wr-snowflake {
+  position: fixed;
+  top: 0;
+  pointer-events: none;
+  border-radius: 9999px;
+  background: var(--color-primary);
+  opacity: 0.3;
+  animation-name: wr-snow-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.dark .wr-snowflake {
+  background: #dcebf7;
+  opacity: 0.38;
+}
+
+/* Smooth reorder transition for queue rows */
+.wr-queue-card {
+  transition: transform 280ms ease, box-shadow 200ms ease, border-color 200ms ease, background-color 200ms ease;
+}
+
+/* Respect reduced motion OS setting AND explicit user toggle */
+@media (prefers-reduced-motion: reduce) {
+  .wr-pin-pulse,
+  .wr-snowflake {
+    animation: none !important;
+    display: none !important;
+  }
+  .wr-queue-card {
+    transition: none !important;
+  }
+}
+
+.reduced-motion .wr-pin-pulse,
+.reduced-motion .wr-snowflake {
+  animation: none !important;
+  display: none !important;
+}
+
+.reduced-motion .wr-queue-card {
+  transition: none !important;
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-border);
+  border-radius: 9999px;
+}
