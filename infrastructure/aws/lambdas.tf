@@ -9,19 +9,22 @@ locals {
     SNS_ALERTS_TOPIC    = aws_sns_topic.demo_alerts.arn
     PREDICTION_QUEUE    = aws_sqs_queue.prediction_jobs.id
     SIMULATION_QUEUE    = aws_sqs_queue.simulation_jobs.id
+    NOTIFICATION_QUEUE  = aws_sqs_queue.notification_jobs.id
     WINTERREADY_ENV     = var.environment
   }
 
   api_lambdas = {
-    households  = { handler = "winterready_api.lambda_handlers.households_handler", timeout = 10, memory = 256 }
-    events      = { handler = "winterready_api.lambda_handlers.events_handler", timeout = 15, memory = 256 }
-    checkins    = { handler = "winterready_api.lambda_handlers.checkins_handler", timeout = 10, memory = 256 }
-    predictions = { handler = "winterready_api.lambda_handlers.predictions_handler", timeout = 30, memory = 512 }
-    scheduler   = { handler = "winterready_api.lambda_handlers.scheduler_handler", timeout = 60, memory = 1024 }
-    tasks       = { handler = "winterready_api.lambda_handlers.tasks_handler", timeout = 10, memory = 256 }
-    simulations = { handler = "winterready_api.lambda_handlers.simulations_handler", timeout = 60, memory = 512 }
-    audit       = { handler = "winterready_api.lambda_handlers.audit_handler", timeout = 10, memory = 256 }
-    approve     = { handler = "winterready_api.lambda_handlers.workflow_approve_handler", timeout = 10, memory = 256 }
+    households    = { handler = "winterready_api.lambda_handlers.households_handler", timeout = 10, memory = 256 }
+    events        = { handler = "winterready_api.lambda_handlers.events_handler", timeout = 15, memory = 256 }
+    checkins      = { handler = "winterready_api.lambda_handlers.checkins_handler", timeout = 10, memory = 256 }
+    predictions   = { handler = "winterready_api.lambda_handlers.predictions_handler", timeout = 30, memory = 512 }
+    scheduler     = { handler = "winterready_api.lambda_handlers.scheduler_handler", timeout = 60, memory = 1024 }
+    tasks         = { handler = "winterready_api.lambda_handlers.tasks_handler", timeout = 10, memory = 256 }
+    simulations   = { handler = "winterready_api.lambda_handlers.simulations_handler", timeout = 60, memory = 512 }
+    audit         = { handler = "winterready_api.lambda_handlers.audit_handler", timeout = 10, memory = 256 }
+    approve       = { handler = "winterready_api.lambda_handlers.workflow_approve_handler", timeout = 10, memory = 256 }
+    notifications = { handler = "winterready_api.lambda_handlers.notifications_handler", timeout = 30, memory = 256 }
+    streams       = { handler = "winterready_api.lambda_handlers.dynamodb_stream_handler", timeout = 30, memory = 256 }
   }
 
   api_routes = {
@@ -75,9 +78,29 @@ resource "aws_lambda_function" "api" {
   timeout          = each.value.timeout
   memory_size      = each.value.memory
 
+  tracing_config {
+    mode = "Active" # AWS X-Ray — 100k traces/mo Always Free
+  }
+
   environment {
     variables = local.lambda_env
   }
+}
+
+resource "aws_lambda_event_source_mapping" "dynamodb_streams" {
+  event_source_arn               = aws_dynamodb_table.main.stream_arn
+  function_name                  = aws_lambda_function.api["streams"].arn
+  starting_position              = "LATEST"
+  batch_size                     = 10
+  bisect_batch_on_function_error = true
+  maximum_retry_attempts         = 3
+}
+
+resource "aws_lambda_event_source_mapping" "notification_queue" {
+  event_source_arn = aws_sqs_queue.notification_jobs.arn
+  function_name    = aws_lambda_function.api["notifications"].arn
+  batch_size       = 10
+  enabled          = true
 }
 
 resource "aws_apigatewayv2_integration" "lambda" {
@@ -130,4 +153,29 @@ resource "aws_iam_role_policy" "scheduler_invoke" {
       Resource = aws_lambda_function.api["predictions"].arn
     }]
   })
+}
+
+resource "aws_scheduler_schedule" "predictions_recompute" {
+  count = var.enable_scheduled_recalculation ? 1 : 0
+  name  = "winterready-${var.environment}-predictions-recompute"
+
+  flexible_time_window {
+    mode = "OFF"
+  }
+
+  schedule_expression = "rate(1 hour)"
+
+  target {
+    arn      = aws_lambda_function.api["predictions"].arn
+    role_arn = aws_iam_role.scheduler_invoke.arn
+  }
+}
+
+resource "aws_lambda_permission" "scheduler_predictions" {
+  count         = var.enable_scheduled_recalculation ? 1 : 0
+  statement_id  = "AllowEventBridgeSchedulerInvoke"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.api["predictions"].function_name
+  principal     = "scheduler.amazonaws.com"
+  source_arn    = aws_scheduler_schedule.predictions_recompute[0].arn
 }

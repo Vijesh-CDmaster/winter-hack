@@ -39,3 +39,21 @@ variable "enable_cloudfront_frontend" {
   type        = bool
   default     = false
 }
+
+variable "enable_cloudtrail" {
+  description = "Deploy one CloudTrail management-event trail to S3 (one copy free)"
+  type        = bool
+  default     = true
+}
+
+variable "enable_scheduled_recalculation" {
+  description = "Enable EventBridge Scheduler hourly prediction recalculation"
+  type        = bool
+  default     = true
+}
+
+variable "enable_iot_sensor_ingest" {
+  description = "Enable AWS IoT Core thing/rule for the optional ESP32 sensor (12-month free tier only; default off)"
+  type        = bool
+  default     = false
+}

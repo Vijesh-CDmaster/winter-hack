@@ -41,7 +41,7 @@ export default function CoordinatorPage() {
       setError(null);
       const [sum, q, hh, resps] = await Promise.all([
         api.summary(),
-        api.queue(120),
+        api.queue(300),
         api.households(),
         api.responders(),
       ]);

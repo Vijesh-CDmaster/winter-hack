@@ -84,8 +84,9 @@ export default function ResponderPage() {
     };
   }, [loadTasks, syncQueue]);
 
-  const activeTask =
-    tasks.find((item) => !["completed", "unable", "rejected"].includes(item.status)) || tasks[0];
+  const activeTask = tasks.find((item) =>
+    ["approved", "accepted", "en_route", "arrived"].includes(item.status)
+  );
 
   const handleAction = async (action: "arrive" | "complete" | "unable") => {
     if (!activeTask) return;

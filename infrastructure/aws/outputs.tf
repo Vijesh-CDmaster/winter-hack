@@ -33,3 +33,41 @@ output "storm_workflow_arn" {
 output "sns_system_events_arn" {
   value = aws_sns_topic.system_events.arn
 }
+
+output "notification_queue_url" {
+  value = aws_sqs_queue.notification_jobs.id
+}
+
+output "cloudwatch_dashboard_name" {
+  value = aws_cloudwatch_dashboard.ops.dashboard_name
+}
+
+output "cloudtrail_trail_arn" {
+  value = var.enable_cloudtrail ? aws_cloudtrail.management[0].arn : null
+}
+
+output "frontend_bucket_name" {
+  value = var.enable_cloudfront_frontend ? aws_s3_bucket.frontend[0].id : null
+}
+
+output "cloudfront_domain_name" {
+  value = var.enable_cloudfront_frontend ? aws_cloudfront_distribution.frontend[0].domain_name : null
+}
+
+output "eventbridge_custom_bus_name" {
+  value = var.enable_eventbridge_custom_bus ? aws_cloudwatch_event_bus.custom[0].name : null
+}
+
+output "iot_endpoint" {
+  value = var.enable_iot_sensor_ingest ? data.aws_iot_endpoint.sensor[0].endpoint_address : null
+}
+
+output "iot_sensor_certificate_pem" {
+  value     = var.enable_iot_sensor_ingest ? aws_iot_certificate.sensor[0].certificate_pem : null
+  sensitive = true
+}
+
+output "iot_sensor_private_key" {
+  value     = var.enable_iot_sensor_ingest ? aws_iot_certificate.sensor[0].private_key : null
+  sensitive = true
+}

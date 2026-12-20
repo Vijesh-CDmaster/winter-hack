@@ -261,6 +261,27 @@ def notifications_handler(event: dict[str, Any], context: Any) -> dict[str, Any]
     return {"processed": processed}
 
 
+def dynamodb_stream_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
+    """Process DynamoDB Streams records (idempotent log + change tracking only)."""
+    cid = getattr(context, "aws_request_id", "local")
+    svc = _build_service()
+    processed = 0
+    for record in event.get("Records", []):
+        event_id = record.get("eventID", "")
+        if event_id and not svc.repo.check_and_mark_idempotent(f"stream:{event_id}"):
+            continue
+        keys = (record.get("dynamodb") or {}).get("Keys") or {}
+        _log(
+            "streams",
+            cid,
+            "dynamodb_stream_record",
+            event_name=record.get("eventName", ""),
+            keys=list(keys.keys()),
+        )
+        processed += 1
+    return {"processed": processed}
+
+
 def audit_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     cid = getattr(context, "aws_request_id", "local")
     svc = _build_service()

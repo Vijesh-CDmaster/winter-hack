@@ -58,6 +58,23 @@ resource "aws_ce_anomaly_monitor" "services" {
   monitor_dimension = "SERVICE"
 }
 
+resource "aws_ce_anomaly_subscription" "services" {
+  name             = "winterready-anomaly-subscription"
+  frequency        = "DAILY"
+  monitor_arn_list = [aws_ce_anomaly_monitor.services.arn]
+  subscriber {
+    address = aws_sns_topic.demo_alerts.arn
+    type    = "SNS"
+  }
+  threshold_expression {
+    dimension {
+      key           = "ANOMALY_TOTAL_IMPACT_ABSOLUTE"
+      values        = ["5"]
+      match_options = ["GREATER_THAN_OR_EQUAL"]
+    }
+  }
+}
+
 # ---------------------------------------------------------------------------
 # SSM Parameter Store (Standard tier — Always Free)
 # ---------------------------------------------------------------------------
@@ -85,6 +102,9 @@ resource "aws_dynamodb_table" "main" {
   write_capacity = 10
   hash_key       = "PK"
   range_key      = "SK"
+
+  stream_enabled   = true
+  stream_view_type = "NEW_AND_OLD_IMAGES"
 
   attribute {
     name = "PK"
@@ -224,6 +244,23 @@ resource "aws_sqs_queue" "simulation_jobs" {
   })
 }
 
+resource "aws_sqs_queue" "notification_dlq" {
+  name                      = "winterready-${var.environment}-notification-dlq"
+  message_retention_seconds = 604800
+  sqs_managed_sse_enabled   = true
+}
+
+resource "aws_sqs_queue" "notification_jobs" {
+  name                       = "winterready-${var.environment}-notification-jobs"
+  visibility_timeout_seconds = 60
+  receive_wait_time_seconds  = 20
+  sqs_managed_sse_enabled    = true
+  redrive_policy = jsonencode({
+    deadLetterTargetArn = aws_sqs_queue.notification_dlq.arn
+    maxReceiveCount     = 3
+  })
+}
+
 # ---------------------------------------------------------------------------
 # SNS Topics (Fanout + Demo Email Only — NO SMS)
 # ---------------------------------------------------------------------------
@@ -233,6 +270,40 @@ resource "aws_sns_topic" "system_events" {
 
 resource "aws_sns_topic" "demo_alerts" {
   name = "winterready-${var.environment}-demo-alerts"
+}
+
+resource "aws_sns_topic_subscription" "demo_alerts_email" {
+  count                = var.alert_email != "" ? 1 : 0
+  topic_arn            = aws_sns_topic.demo_alerts.arn
+  protocol             = "email"
+  endpoint             = var.alert_email
+  raw_message_delivery = false
+}
+
+resource "aws_sns_topic_subscription" "system_events_to_notifications" {
+  topic_arn            = aws_sns_topic.system_events.arn
+  protocol             = "sqs"
+  endpoint             = aws_sqs_queue.notification_jobs.arn
+  raw_message_delivery = false
+}
+
+resource "aws_sqs_queue_policy" "notification_jobs" {
+  queue_url = aws_sqs_queue.notification_jobs.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "AllowSystemEventsTopic"
+        Effect    = "Allow"
+        Principal = { Service = "sns.amazonaws.com" }
+        Action    = "sqs:SendMessage"
+        Resource  = aws_sqs_queue.notification_jobs.arn
+        Condition = {
+          ArnEquals = { "aws:SourceArn" = aws_sns_topic.system_events.arn }
+        }
+      }
+    ]
+  })
 }
 
 # ---------------------------------------------------------------------------
@@ -297,7 +368,12 @@ resource "aws_iam_role_policy" "api_lambda_access" {
       {
         Effect   = "Allow"
         Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
-        Resource = "${aws_cloudwatch_log_group.api.arn}:*"
+        Resource = [for g in aws_cloudwatch_log_group.lambda : "${g.arn}:*"]
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["xray:PutTraceSegments", "xray:PutTelemetryRecords"]
+        Resource = "*"
       },
       {
         Effect = "Allow"
@@ -307,17 +383,36 @@ resource "aws_iam_role_policy" "api_lambda_access" {
           "dynamodb:UpdateItem",
           "dynamodb:Query",
           "dynamodb:BatchWriteItem",
-          "dynamodb:TransactWriteItems"
+          "dynamodb:TransactWriteItems",
+          "dynamodb:DescribeStream",
+          "dynamodb:GetRecords",
+          "dynamodb:GetShardIterator",
+          "dynamodb:ListStreams"
         ]
         Resource = [
           aws_dynamodb_table.main.arn,
-          "${aws_dynamodb_table.main.arn}/index/*"
+          "${aws_dynamodb_table.main.arn}/index/*",
+          "${aws_dynamodb_table.main.arn}/stream/*"
         ]
       },
       {
-        Effect   = "Allow"
-        Action   = ["sqs:SendMessage"]
-        Resource = [aws_sqs_queue.prediction_jobs.arn, aws_sqs_queue.simulation_jobs.arn]
+        Effect = "Allow"
+        Action = ["sqs:SendMessage"]
+        Resource = [
+          aws_sqs_queue.prediction_jobs.arn,
+          aws_sqs_queue.simulation_jobs.arn,
+          aws_sqs_queue.notification_jobs.arn
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "sqs:ReceiveMessage",
+          "sqs:DeleteMessage",
+          "sqs:GetQueueAttributes",
+          "sqs:ChangeMessageVisibility"
+        ]
+        Resource = [aws_sqs_queue.notification_jobs.arn]
       },
       {
         Effect   = "Allow"
@@ -343,8 +438,9 @@ resource "aws_iam_role_policy" "api_lambda_access" {
   })
 }
 
-resource "aws_cloudwatch_log_group" "api" {
-  name              = "/aws/lambda/winterready-${var.environment}-api"
+resource "aws_cloudwatch_log_group" "lambda" {
+  for_each          = local.api_lambdas
+  name              = "/aws/lambda/winterready-${var.environment}-${each.key}"
   retention_in_days = 7 # Short retention to stay inside Always Free 5 GB
 }
 

@@ -370,7 +370,9 @@ def run_sched(
 def get_queue(limit: int = Query(default=100, ge=1, le=500)) -> dict[str, Any]:
     households = {h.household_id: h for h in service.repo.list_households()}
     preds = {p.household_id: p for p in service.repo.list_predictions()}
-    tasks = {t.household_id: t for t in service.repo.list_tasks()}
+    tasks: dict[str, Any] = {}
+    for t in sorted(service.repo.list_tasks(), key=lambda x: (x.created_at, x.version)):
+        tasks[t.household_id] = t
 
     risk_order = {"critical": 0, "urgent": 1, "watch": 2, "unknown": 3, "stable": 4}
     rows = []
@@ -411,6 +413,12 @@ def get_queue(limit: int = Query(default=100, ge=1, le=500)) -> dict[str, Any]:
 def explain(household_or_task_id: str) -> dict[str, Any]:
     task = service.repo.get_task(household_or_task_id)
     hh_id = task.household_id if task else household_or_task_id
+    if task is None:
+        household_tasks = [
+            t for t in service.repo.list_tasks() if t.household_id == household_or_task_id
+        ]
+        if household_tasks:
+            task = max(household_tasks, key=lambda t: (t.created_at, t.version))
     hh = service.repo.get_household(hh_id)
     if not hh:
         raise NotFoundError(f"Record {household_or_task_id} not found")
@@ -493,7 +501,11 @@ def list_responders() -> dict[str, Any]:
 
 @app.get("/api/v1/responders/{responder_id}/tasks")
 def list_responder_tasks(responder_id: str) -> dict[str, Any]:
-    tasks = service.repo.list_tasks(responder_id=responder_id)
+    tasks = [
+        t
+        for t in service.repo.list_tasks(responder_id=responder_id)
+        if t.status.value not in ("recommended", "cancelled")  # Unapproved tasks never reach responders
+    ]
     # Minimal household context respecting consent
     enriched = []
     for t in tasks:

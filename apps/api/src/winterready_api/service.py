@@ -396,6 +396,15 @@ class WinterReadyService:
         }
         eligible_hh = [h for h in households if h.household_id not in protected_hh]
 
+        # Cancel stale unapproved recommendations before generating a fresh set
+        for t in existing_tasks:
+            if t.household_id not in protected_hh and t.status == TaskStatus.RECOMMENDED:
+                expected_v = t.version
+                t.status = TaskStatus.CANCELLED
+                t.version += 1
+                t.updated_at = utc_now()
+                self.repo.save_task(t, expected_version=expected_v)
+
         recommended, solver_used = run_scheduler(eligible_hh, preds, responders, strategy=strategy)
         self.last_solver_used = solver_used
         for t in recommended:
@@ -418,6 +427,8 @@ class WinterReadyService:
         task = self.repo.get_task(task_id)
         if not task:
             raise NotFoundError(f"Task {task_id} not found")
+        if task.status == TaskStatus.APPROVED:
+            return task
         expected_v = task.version
         task.status = TaskStatus.APPROVED
         task.approved_by = actor_id
@@ -474,11 +485,18 @@ class WinterReadyService:
         actor_role: UserRole,
         notes: str = "",
     ) -> TaskAssignment:
+        self._require_role(actor_role, {UserRole.RESPONDER, UserRole.COORDINATOR, UserRole.ADMIN}, "transition_task")
         task = self.repo.get_task(task_id)
         if not task:
             raise NotFoundError(f"Task {task_id} not found")
         if new_status == TaskStatus.APPROVED:
             return self.approve_task(task_id, actor_id, actor_role, notes)
+        if task.status == TaskStatus.RECOMMENDED:
+            raise AuthorizationError(
+                "Assignment requires human coordinator approval before a responder can act on it."
+            )
+        if task.status in (TaskStatus.COMPLETED, TaskStatus.UNABLE, TaskStatus.REJECTED, TaskStatus.CANCELLED):
+            raise AuthorizationError(f"Task {task_id} is already closed ({task.status.value}).")
         expected_v = task.version
         task.status = new_status
         task.version += 1

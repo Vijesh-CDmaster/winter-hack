@@ -111,7 +111,7 @@ export default function ResidentPage() {
             </button>
             <button
               type="button"
-              onClick={() => { setMode("register"); setRegisteredId(null); setStep(1); }}
+              onClick={() => { setMode("register"); setRegisteredId(null); setStep(1); setSubmitted(null); }}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold min-h-[36px] ${mode === "register" ? "bg-primary text-white" : "text-navy-muted"}`}
             >
               Register Home
@@ -252,7 +252,7 @@ export default function ResidentPage() {
             <p className="text-xs text-navy-muted">Any blank fields remain stored as Unknown — never guessed.</p>
             <button
               type="button"
-              onClick={() => setMode("checkin")}
+              onClick={() => { setMode("checkin"); setSubmitted(null); }}
               className="w-full min-h-[48px] rounded-xl bg-primary text-white font-semibold"
             >
               Go to Check-In

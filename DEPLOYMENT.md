@@ -17,10 +17,24 @@ terraform plan
 terraform apply   # Review plan carefully before confirming!
 ```
 
-## Optional Flags (All Default to `false` to Protect Free Tier)
-- `enable_eventbridge_custom_bus = false` (default uses free SNS → SQS)
+## Flags (Defaults Protect Free Tier)
+
+Enabled by default (Always Free):
+- `enable_cloudtrail = true` — one single-region management-event trail to a private S3 bucket (90-day lifecycle).
+- `enable_scheduled_recalculation = true` — EventBridge Scheduler runs prediction recalculation every hour.
+
+Optional flags (default `false`):
+- `enable_eventbridge_custom_bus = false` (default uses free SNS → SQS; custom bus events are paid)
 - `enable_solver_container = false` (default uses zip Lambdas; set `true` only if ECR 500 MB free tier applies and OR-Tools zip >250 MB)
 - `enable_cloudfront_frontend = false` (set `true` to host Next.js static export on S3 + CloudFront)
+- `enable_iot_sensor_ingest = false` (AWS IoT Core is 12-month free tier only; set `true` only on an eligible account)
+
+## After Deploy (Optional Checks)
+
+- Open the CloudWatch dashboard named in `terraform output cloudwatch_dashboard_name`.
+- Open CloudTrail Event History to review account actions.
+- If `enable_cloudfront_frontend = true`, export the Next.js app (`cd apps/web && pnpm build`), then upload `apps/web/out/` to `terraform output -raw frontend_bucket_name` and open `terraform output -raw cloudfront_domain_name`.
+- If `enable_iot_sensor_ingest = true`, read the endpoint with `terraform output iot_endpoint`. Read the certificate and private key with `terraform output -raw iot_sensor_certificate_pem` and `terraform output -raw iot_sensor_private_key` (sensitive; do not commit).
 
 ## Teardown (Zero Leftover Resources)
 

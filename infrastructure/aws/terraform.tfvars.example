@@ -5,3 +5,6 @@ allowed_origins              = ["http://localhost:3000"]
 enable_eventbridge_custom_bus = false
 enable_solver_container      = false
 enable_cloudfront_frontend   = false
+enable_cloudtrail            = true
+enable_scheduled_recalculation = true
+enable_iot_sensor_ingest     = false

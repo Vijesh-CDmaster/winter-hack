@@ -40,5 +40,7 @@ WinterReady separates **Hearthline** (predictive winter risk physics & uncertain
 1. **Synchronous API:** CloudFront/Pages → API Gateway HTTP API → Cognito JWT Authorizer → Lambda → DynamoDB (Provisioned) / S3 Presigned URL.
 2. **Async Risk/Simulation Jobs:** API Lambda → SQS (`wr-prediction-jobs`, `wr-simulation-jobs`) + DLQ → Worker Lambda → DynamoDB → SNS (`wr-system-events`).
 3. **Human-Supervised Workflow:** API Lambda → Step Functions Standard (`storm-response-workflow`) → Store Event → Predict → Schedule (`status=recommended`) → Notify Coordinator → **`waitForTaskToken` pause (max 24h)** → Human Coordinator JWT calls `/scheduler/approve` → `SendTaskSuccess` → Atomic DynamoDB `TransactWriteItems` (Task + Responder + Audit).
-4. **Observability:** Structured JSON logs with `correlation_id` → CloudWatch Logs (7-day retention) + alarms inside Always Free caps.
-5. **No Autonomous Dispatch:** Every state machine path, API route, and UI button blocks transitioning `recommended -> approved` without an explicit human coordinator/admin JWT and recorded reason.
+4. **Observability:** Structured JSON logs with `correlation_id` → CloudWatch Logs (7-day retention per Lambda) + 6 CloudWatch alarms (DLQ depth, workflow failures, throttles, Lambda errors) → SNS email, 1 CloudWatch dashboard, and AWS X-Ray active tracing.
+5. **Change Feed & Notifications:** DynamoDB Streams → `streams` Lambda (idempotent change log). SNS `system-events` → SQS `notification-jobs` → `notifications` Lambda. SQS/DLQ failure paths stay visible.
+6. **Audit:** CloudTrail single-region management-event trail → private S3 bucket (90-day lifecycle).
+7. **No Autonomous Dispatch:** Every state machine path, API route, and UI button blocks transitioning `recommended -> approved` without an explicit human coordinator/admin JWT and recorded reason.
