@@ -12,7 +12,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from winterready_api.service import AuthorizationError, NotFoundError, WinterReadyService
+from winterready_api.service import (
+    AuthorizationError,
+    InvalidTransitionError,
+    NotFoundError,
+    WinterReadyService,
+)
 from winterready_domain.models import (
     CheckIn,
     ConsentRecord,
@@ -73,6 +78,11 @@ async def _not_found_handler(_: Request, exc: NotFoundError) -> JSONResponse:
     return _error_response(404, "NOT_FOUND", str(exc))
 
 
+@app.exception_handler(InvalidTransitionError)
+async def _invalid_transition_handler(_: Request, exc: InvalidTransitionError) -> JSONResponse:
+    return _error_response(409, "INVALID_STATE", str(exc))
+
+
 def _actor(x_demo_role: Optional[str], x_demo_actor: Optional[str]) -> tuple[str, UserRole]:
     raw_role = (x_demo_role or "coordinator").lower().strip()
     try:
@@ -81,6 +91,13 @@ def _actor(x_demo_role: Optional[str], x_demo_actor: Optional[str]) -> tuple[str
         raise HTTPException(status_code=400, detail=f"Invalid role: {raw_role}")
     actor = (x_demo_actor or f"demo-{role.value}").strip()
     return actor, role
+
+
+def _actor_required(x_demo_role: Optional[str], x_demo_actor: Optional[str]) -> tuple[str, UserRole]:
+    """Write endpoints require an explicit demo role. Missing role is unauthenticated."""
+    if not x_demo_role or not x_demo_role.strip():
+        raise AuthorizationError("Sign in with a role before changing WinterReady data.")
+    return _actor(x_demo_role, x_demo_actor)
 
 
 # --- Request Bodies ---
@@ -95,11 +112,11 @@ class ThermalReq(BaseModel):
 
 
 class BatteryReq(BaseModel):
-    capacity_wh: Optional[float] = None
-    health_factor: Optional[float] = None
-    current_soc: Optional[float] = None
-    power_watts: Optional[float] = None
-    safety_reserve_pct: float = 0.10
+    capacity_wh: Optional[float] = Field(default=None, gt=0)
+    health_factor: Optional[float] = Field(default=None, gt=0, le=1.0)
+    current_soc: Optional[float] = Field(default=None, ge=0, le=1.0)
+    power_watts: Optional[float] = Field(default=None, gt=0)
+    safety_reserve_pct: float = Field(default=0.10, ge=0, lt=1.0)
 
 
 class UncertaintyReq(BaseModel):
@@ -158,10 +175,10 @@ def summary() -> dict[str, Any]:
 
 @app.post("/api/v1/demo/reset")
 def reset_demo(
-    x_demo_role: Optional[str] = Header(default="admin"),
-    x_demo_actor: Optional[str] = Header(default="demo-admin"),
+    x_demo_role: Optional[str] = Header(default=None),
+    x_demo_actor: Optional[str] = Header(default=None),
 ) -> dict[str, Any]:
-    actor_id, role = _actor(x_demo_role, x_demo_actor)
+    actor_id, role = _actor_required(x_demo_role, x_demo_actor)
     if role not in (UserRole.COORDINATOR, UserRole.ADMIN):
         raise AuthorizationError("Only coordinator or admin may reset the deterministic scenario.")
     result = service.seed_demo(household_count=300, responder_count=10, active_outage_feeders=[])
@@ -174,10 +191,10 @@ def reset_demo(
 @app.post("/api/v1/households")
 def create_household(
     payload: Household,
-    x_demo_role: Optional[str] = Header(default="resident"),
+    x_demo_role: Optional[str] = Header(default=None),
     x_demo_actor: Optional[str] = Header(default=None),
 ) -> dict[str, Any]:
-    actor_id, role = _actor(x_demo_role, x_demo_actor)
+    actor_id, role = _actor_required(x_demo_role, x_demo_actor)
     hh = service.register_household(payload, actor_id, role)
     return hh.model_dump(mode="json")
 
@@ -216,10 +233,10 @@ def get_household(household_id: str) -> dict[str, Any]:
 def update_household(
     household_id: str,
     patch: HouseholdPatch,
-    x_demo_role: Optional[str] = Header(default="resident"),
+    x_demo_role: Optional[str] = Header(default=None),
     x_demo_actor: Optional[str] = Header(default=None),
 ) -> dict[str, Any]:
-    actor_id, role = _actor(x_demo_role, x_demo_actor)
+    actor_id, role = _actor_required(x_demo_role, x_demo_actor)
     return service.patch_household(household_id, patch, actor_id, role).model_dump(mode="json")
 
 
@@ -227,10 +244,10 @@ def update_household(
 def update_consent(
     household_id: str,
     consent: ConsentRecord,
-    x_demo_role: Optional[str] = Header(default="resident"),
+    x_demo_role: Optional[str] = Header(default=None),
     x_demo_actor: Optional[str] = Header(default=None),
 ) -> dict[str, Any]:
-    actor_id, role = _actor(x_demo_role, x_demo_actor)
+    actor_id, role = _actor_required(x_demo_role, x_demo_actor)
     return service.update_consent(household_id, consent, actor_id, role).model_dump(mode="json")
 
 
@@ -239,10 +256,10 @@ def update_consent(
 @app.post("/api/v1/events")
 def create_event(
     event: SystemEvent,
-    x_demo_role: Optional[str] = Header(default="coordinator"),
+    x_demo_role: Optional[str] = Header(default=None),
     x_demo_actor: Optional[str] = Header(default=None),
 ) -> dict[str, Any]:
-    actor_id, role = _actor(x_demo_role, x_demo_actor)
+    actor_id, role = _actor_required(x_demo_role, x_demo_actor)
     return service.create_event(event, actor_id, role).model_dump(mode="json")
 
 
@@ -262,10 +279,10 @@ def get_event(event_id: str) -> dict[str, Any]:
 @app.post("/api/v1/events/simulate")
 def simulate_event(
     req: SimulateEventReq,
-    x_demo_role: Optional[str] = Header(default="coordinator"),
+    x_demo_role: Optional[str] = Header(default=None),
     x_demo_actor: Optional[str] = Header(default=None),
 ) -> dict[str, Any]:
-    actor_id, role = _actor(x_demo_role, x_demo_actor)
+    actor_id, role = _actor_required(x_demo_role, x_demo_actor)
     if req.action == "start_storm":
         evt = service.create_event(
             SystemEvent(
@@ -354,10 +371,10 @@ def recompute_predictions() -> dict[str, Any]:
 @app.post("/api/v1/scheduler/run")
 def run_sched(
     req: SchedulerRunReq,
-    x_demo_role: Optional[str] = Header(default="coordinator"),
+    x_demo_role: Optional[str] = Header(default=None),
     x_demo_actor: Optional[str] = Header(default=None),
 ) -> dict[str, Any]:
-    actor_id, role = _actor(x_demo_role, x_demo_actor)
+    actor_id, role = _actor_required(x_demo_role, x_demo_actor)
     res = service.run_assignment_scheduler(strategy=req.strategy, actor_id=actor_id, actor_role=role)
     return {
         "recommended_count": res["recommended_count"],
@@ -435,10 +452,10 @@ def explain(household_or_task_id: str) -> dict[str, Any]:
 @app.post("/api/v1/scheduler/override")
 def override(
     req: OverrideReq,
-    x_demo_role: Optional[str] = Header(default="coordinator"),
+    x_demo_role: Optional[str] = Header(default=None),
     x_demo_actor: Optional[str] = Header(default=None),
 ) -> dict[str, Any]:
-    actor_id, role = _actor(x_demo_role, x_demo_actor)
+    actor_id, role = _actor_required(x_demo_role, x_demo_actor)
     return service.override_task(
         req.task_id, req.new_responder_id, req.reason, actor_id, role, new_rank=req.new_rank
     ).model_dump(mode="json")
@@ -447,10 +464,10 @@ def override(
 @app.post("/api/v1/scheduler/approve")
 def approve(
     req: ApproveReq,
-    x_demo_role: Optional[str] = Header(default="coordinator"),
+    x_demo_role: Optional[str] = Header(default=None),
     x_demo_actor: Optional[str] = Header(default=None),
 ) -> dict[str, Any]:
-    actor_id, role = _actor(x_demo_role, x_demo_actor)
+    actor_id, role = _actor_required(x_demo_role, x_demo_actor)
     return service.approve_task(req.task_id, actor_id, role, req.reason).model_dump(mode="json")
 
 
@@ -459,10 +476,10 @@ def approve(
 @app.post("/api/v1/check-ins")
 def create_checkin(
     checkin: CheckIn,
-    x_demo_role: Optional[str] = Header(default="resident"),
+    x_demo_role: Optional[str] = Header(default=None),
     x_demo_actor: Optional[str] = Header(default=None),
 ) -> dict[str, Any]:
-    actor_id, role = _actor(x_demo_role, x_demo_actor)
+    actor_id, role = _actor_required(x_demo_role, x_demo_actor)
     res = service.submit_checkin(checkin, actor_id, role)
     return {
         "checkin": res["checkin"].model_dump(mode="json"),
@@ -485,10 +502,10 @@ def parse_checkin(req: ParseMsgReq) -> dict[str, Any]:
 @app.post("/api/v1/check-ins/review")
 def review_checkin(
     req: ReviewReq,
-    x_demo_role: Optional[str] = Header(default="coordinator"),
+    x_demo_role: Optional[str] = Header(default=None),
     x_demo_actor: Optional[str] = Header(default=None),
 ) -> dict[str, Any]:
-    actor_id, role = _actor(x_demo_role, x_demo_actor)
+    actor_id, role = _actor_required(x_demo_role, x_demo_actor)
     return service.review_checkin(req.checkin_id, actor_id, role, req.notes).model_dump(mode="json")
 
 
@@ -525,10 +542,10 @@ def list_responder_tasks(responder_id: str) -> dict[str, Any]:
 def accept_task(
     task_id: str,
     req: TaskActionReq = TaskActionReq(),
-    x_demo_role: Optional[str] = Header(default="responder"),
+    x_demo_role: Optional[str] = Header(default=None),
     x_demo_actor: Optional[str] = Header(default=None),
 ) -> dict[str, Any]:
-    actor_id, role = _actor(x_demo_role, x_demo_actor)
+    actor_id, role = _actor_required(x_demo_role, x_demo_actor)
     return service.transition_task(task_id, TaskStatus.ACCEPTED, actor_id, role, req.notes).model_dump(mode="json")
 
 
@@ -536,10 +553,10 @@ def accept_task(
 def reject_task(
     task_id: str,
     req: TaskActionReq = TaskActionReq(),
-    x_demo_role: Optional[str] = Header(default="responder"),
+    x_demo_role: Optional[str] = Header(default=None),
     x_demo_actor: Optional[str] = Header(default=None),
 ) -> dict[str, Any]:
-    actor_id, role = _actor(x_demo_role, x_demo_actor)
+    actor_id, role = _actor_required(x_demo_role, x_demo_actor)
     return service.transition_task(task_id, TaskStatus.REJECTED, actor_id, role, req.notes).model_dump(mode="json")
 
 
@@ -547,10 +564,10 @@ def reject_task(
 def arrive_task(
     task_id: str,
     req: TaskActionReq = TaskActionReq(),
-    x_demo_role: Optional[str] = Header(default="responder"),
+    x_demo_role: Optional[str] = Header(default=None),
     x_demo_actor: Optional[str] = Header(default=None),
 ) -> dict[str, Any]:
-    actor_id, role = _actor(x_demo_role, x_demo_actor)
+    actor_id, role = _actor_required(x_demo_role, x_demo_actor)
     return service.transition_task(task_id, TaskStatus.ARRIVED, actor_id, role, req.notes).model_dump(mode="json")
 
 
@@ -558,10 +575,10 @@ def arrive_task(
 def complete_task(
     task_id: str,
     req: TaskActionReq = TaskActionReq(),
-    x_demo_role: Optional[str] = Header(default="responder"),
+    x_demo_role: Optional[str] = Header(default=None),
     x_demo_actor: Optional[str] = Header(default=None),
 ) -> dict[str, Any]:
-    actor_id, role = _actor(x_demo_role, x_demo_actor)
+    actor_id, role = _actor_required(x_demo_role, x_demo_actor)
     return service.transition_task(task_id, TaskStatus.COMPLETED, actor_id, role, req.notes).model_dump(mode="json")
 
 
@@ -569,10 +586,10 @@ def complete_task(
 def unable_task(
     task_id: str,
     req: TaskActionReq = TaskActionReq(),
-    x_demo_role: Optional[str] = Header(default="responder"),
+    x_demo_role: Optional[str] = Header(default=None),
     x_demo_actor: Optional[str] = Header(default=None),
 ) -> dict[str, Any]:
-    actor_id, role = _actor(x_demo_role, x_demo_actor)
+    actor_id, role = _actor_required(x_demo_role, x_demo_actor)
     return service.transition_task(task_id, TaskStatus.UNABLE, actor_id, role, req.notes).model_dump(mode="json")
 
 

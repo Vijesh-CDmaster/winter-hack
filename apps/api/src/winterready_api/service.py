@@ -42,6 +42,10 @@ class NotFoundError(KeyError):
     """Raised when a requested entity does not exist."""
 
 
+class InvalidTransitionError(RuntimeError):
+    """Raised when an action is not valid for the current state of an entity."""
+
+
 class WinterReadyService:
     """Hexagonal application service enforcing all safety invariants & audit logging."""
 
@@ -148,6 +152,8 @@ class WinterReadyService:
 
     def register_household(self, household: Household, actor_id: str, actor_role: UserRole) -> Household:
         household.is_synthetic = True
+        if household.consent is not None:
+            household.consent.household_id = household.household_id
         self.repo.save_household(household)
         pred = self._predict_single(household, n_samples=500, seed=self.default_seed)
         self.repo.save_prediction(pred)
@@ -429,6 +435,10 @@ class WinterReadyService:
             raise NotFoundError(f"Task {task_id} not found")
         if task.status == TaskStatus.APPROVED:
             return task
+        if task.status != TaskStatus.RECOMMENDED:
+            raise InvalidTransitionError(
+                f"Task {task_id} cannot be approved from status '{task.status.value}'. Only recommended tasks need approval."
+            )
         expected_v = task.version
         task.status = TaskStatus.APPROVED
         task.approved_by = actor_id
@@ -460,6 +470,15 @@ class WinterReadyService:
         task = self.repo.get_task(task_id)
         if not task:
             raise NotFoundError(f"Task {task_id} not found")
+        if task.status in (
+            TaskStatus.COMPLETED,
+            TaskStatus.UNABLE,
+            TaskStatus.REJECTED,
+            TaskStatus.CANCELLED,
+        ):
+            raise InvalidTransitionError(
+                f"Task {task_id} is already closed ({task.status.value}) and cannot be overridden."
+            )
         expected_v = task.version
         if new_responder_id:
             resp = self.repo.get_responder(new_responder_id)

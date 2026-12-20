@@ -60,6 +60,7 @@ class BatteryStatus(str, Enum):
     OK = "ok"
     RESERVE_REACHED = "reserve_reached"
     INVALID_LOAD = "invalid_load"
+    INVALID_INPUT = "invalid_input"
     UNKNOWN = "unknown"
     NO_DEVICE = "no_device"
 

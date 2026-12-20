@@ -12,7 +12,12 @@ import os
 from typing import Any
 
 from winterready_adapters.dynamodb import DynamoDBRepository
-from winterready_api.service import AuthorizationError, NotFoundError, WinterReadyService
+from winterready_api.service import (
+    AuthorizationError,
+    InvalidTransitionError,
+    NotFoundError,
+    WinterReadyService,
+)
 from winterready_domain.models import (
     CheckIn,
     ConsentRecord,
@@ -366,6 +371,8 @@ def scheduler_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         return _resp(403, {"error": {"code": "FORBIDDEN", "message": str(exc), "correlation_id": cid}}, cid)
     except NotFoundError as exc:
         return _resp(404, {"error": {"code": "NOT_FOUND", "message": str(exc), "correlation_id": cid}}, cid)
+    except InvalidTransitionError as exc:
+        return _resp(409, {"error": {"code": "INVALID_STATE", "message": str(exc), "correlation_id": cid}}, cid)
 
 
 def tasks_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:

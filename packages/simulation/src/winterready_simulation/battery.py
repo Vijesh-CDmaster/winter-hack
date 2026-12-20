@@ -52,6 +52,29 @@ def estimate_battery_runtime(
             assumptions=assumptions,
         )
 
+    invalid: list[str] = []
+    if capacity_wh is None or capacity_wh <= 0:
+        invalid.append("capacity_wh")
+    if health_factor is None or health_factor <= 0 or health_factor > 1:
+        invalid.append("health_factor")
+    if current_soc is None or current_soc < 0 or current_soc > 1:
+        invalid.append("current_soc")
+    if power_watts is None or power_watts < 0:
+        invalid.append("power_watts")
+    if safety_reserve_pct < 0 or safety_reserve_pct >= 1:
+        invalid.append("safety_reserve_pct")
+    if invalid:
+        return BatteryEstimate(
+            status=BatteryStatus.INVALID_INPUT,
+            device_id=device_id,
+            device_label=device_label,
+            runtime_min=None,
+            usable_wh=None,
+            power_watts=power_watts,
+            missing_fields=[],
+            assumptions=assumptions + [f"Invalid device parameters: {', '.join(invalid)}. Runtime stays unknown."],
+        )
+
     if power_watts <= 0:
         return BatteryEstimate(
             status=BatteryStatus.INVALID_LOAD,

@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { Eye, EyeOff, LogIn, ShieldCheck, Snowflake, UserPlus } from "lucide-react";
 import { AmbientSnowfall } from "@/components/snowfall";
 import { hasDemoUsers, isCognitoAuthEnabled, signInDemo, signUpDemo } from "@/lib/auth";
+import { t } from "@/lib/i18n";
 
 type Mode = "signin" | "signup";
 
@@ -144,6 +145,16 @@ export function AuthScreen({
   return (
     <main className="min-h-screen flex flex-col bg-bg text-navy relative overflow-hidden">
       <AmbientSnowfall />
+      <div className="relative z-10 flex h-7 shrink-0 items-center justify-center gap-2 border-b border-border bg-glacier px-3 text-center text-[11px] font-medium text-navy">
+        <ShieldCheck className="size-3.5 shrink-0 text-primary" />
+        <span className="truncate">{t.simulationBanner}</span>
+      </div>
+      <header className="relative z-10 flex h-14 shrink-0 items-center gap-3 border-b border-border bg-surface/95 px-4 backdrop-blur">
+        <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary text-white shadow-soft">
+          <Snowflake className="size-4.5" />
+        </span>
+        <span className="text-base font-bold text-navy">WinterReady</span>
+      </header>
       <div className="relative z-10 flex-1 flex items-center justify-center px-4 py-10">
         <section className="w-full max-w-md rounded-[20px] border border-border bg-surface p-6 md:p-8 shadow-card space-y-6">
           <div className="text-center space-y-3">

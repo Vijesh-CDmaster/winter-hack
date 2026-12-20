@@ -69,6 +69,16 @@ def test_battery_runtime_and_unknowns():
     assert reserve.status == BatteryStatus.RESERVE_REACHED
     assert reserve.runtime_min == 0.0
 
+    # Negative / out-of-range values must never produce a negative runtime.
+    for kwargs in (
+        {"capacity_wh": -500.0, "health_factor": 0.8, "current_soc": 0.6, "power_watts": 100.0},
+        {"capacity_wh": 500.0, "health_factor": -0.8, "current_soc": 0.6, "power_watts": 100.0},
+        {"capacity_wh": 500.0, "health_factor": 0.8, "current_soc": 1.5, "power_watts": 100.0},
+    ):
+        invalid = estimate_battery_runtime(**kwargs)
+        assert invalid.status == BatteryStatus.INVALID_INPUT
+        assert invalid.runtime_min is None
+
 
 def test_monte_carlo_reproducible_seed():
     hh = Household(

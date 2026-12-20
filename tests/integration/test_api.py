@@ -70,3 +70,70 @@ def test_full_demo_workflow_and_rbac():
         assert "assignment_approved" in actions
         assert "task_completed" in actions
         assert "checkin_received" in actions
+
+
+def test_write_endpoints_require_explicit_role():
+    with TestClient(app) as client:
+        # Unauthenticated (no X-Demo-Role header) write calls must be rejected.
+        assert client.post("/api/v1/scheduler/approve", json={"task_id": "any"}).status_code == 403
+        assert client.post("/api/v1/scheduler/override", json={"task_id": "any", "reason": "x"}).status_code == 403
+        assert client.post("/api/v1/scheduler/run", json={"strategy": "dynamic_slack"}).status_code == 403
+        assert client.post("/api/v1/events/simulate", json={"action": "start_storm"}).status_code == 403
+        assert client.post("/api/v1/demo/reset").status_code == 403
+        household_payload = {"display_label": "X", "latitude": 44.9, "longitude": -93.2}
+        assert client.post("/api/v1/households", json=household_payload).status_code == 403
+        assert client.post("/api/v1/check-ins", json={"household_id": "HH-0001", "status": "safe"}).status_code == 403
+        assert client.post("/api/v1/scheduler/approve", json={"task_id": "any"}, headers={"X-Demo-Role": "resident"}).status_code == 403
+
+
+def test_cancelled_task_cannot_be_approved_or_overridden():
+    with TestClient(app) as client:
+        coord = {"X-Demo-Role": "coordinator"}
+        first = client.post("/api/v1/scheduler/run", json={"strategy": "dynamic_slack"}, headers=coord).json()["tasks"]
+        assert first
+        task_id = first[0]["task_id"]
+        # A second run cancels stale recommended tasks (including task_id).
+        client.post("/api/v1/scheduler/run", json={"strategy": "dynamic_slack"}, headers=coord)
+        denied = client.post("/api/v1/scheduler/approve", json={"task_id": task_id}, headers=coord)
+        assert denied.status_code == 409
+        denied_override = client.post(
+            "/api/v1/scheduler/override", json={"task_id": task_id, "reason": "test"}, headers=coord
+        )
+        assert denied_override.status_code == 409
+
+
+def test_invalid_battery_input_is_rejected_or_invalid():
+    with TestClient(app) as client:
+        bad = client.post(
+            "/api/v1/predictions/battery",
+            json={"capacity_wh": -500, "health_factor": 0.8, "current_soc": 0.6, "power_watts": 100},
+        )
+        assert bad.status_code == 422
+        bad_health = client.post(
+            "/api/v1/predictions/battery",
+            json={"capacity_wh": 500, "health_factor": -0.8, "current_soc": 0.6, "power_watts": 100},
+        )
+        assert bad_health.status_code == 422
+
+
+def test_registered_household_consent_links_to_new_id():
+    with TestClient(app) as client:
+        payload = {
+            "display_label": "Consent Link Test Home",
+            "service_area_id": "northpine-west",
+            "feeder_id": "feeder-west",
+            "latitude": 44.962,
+            "longitude": -93.292,
+            "building_type": "poor_older_detached",
+            "tau_hours": 7.5,
+            "consent": {
+                "household_id": "pending",
+                "share_location": True,
+                "share_device_needs": True,
+                "share_checkins": True,
+            },
+        }
+        res = client.post("/api/v1/households", json=payload, headers={"X-Demo-Role": "resident"})
+        assert res.status_code == 200
+        body = res.json()
+        assert body["consent"]["household_id"] == body["household_id"]
